@@ -2,6 +2,24 @@
 
 All notable changes to tmeet will be documented in this file, following the [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) convention.
 
+## [v1.1.3] - 2026-12-04
+
+### Added
+
+- **New `--sub-meeting-id` on `meeting get`**: pins the query to a single instance of a recurring meeting. When supplied, `records[]` and the Yuanbao minutes are narrowed to that instance's time window — the top-level meeting object only carries the parent meeting's window, while the real one lives under `sub_meetings[]`, so the basic-record query is issued with both `sub_meeting_id` and the sub-meeting window and the response is matched back on the `meeting_id|sub_meeting_id` key. If the ID does not exist in the meeting, the command **falls back to a whole-meeting query** and reports it through a Chinese `hints` entry instead of failing.
+- **New `--sub-meeting-id` on `record search`**: filters recordings by recurring-meeting instance ID. It **must be combined with `--meeting-id` or `--meeting-code`**; passing it on its own returns `InvalidArgsError`.
+
+### Changed
+
+- **Sub-meeting record / minute enrichment rewritten**: new `enrichMeetingsWithRecordsForSubMeeting` / `enrichMeetingsWithMinutesForSubMeeting` query and merge by the `(meeting_id, sub_meeting_id)` pair; the earlier stop-gap of "inject `sub_meeting_id` and reuse the generic enrichment path" is removed. A missing sub meeting now uniformly falls back to the parent-meeting path, so an empty result is never returned without an accompanying hint.
+- **Sub-meeting existence check simplified**: `subMeetingExists` replaces the previous parse-the-time-range-then-decide approach and only verifies that the target `sub_meeting_id` appears in `sub_meetings[]`; the record query no longer depends on the sub-meeting window, so a single unparsable timestamp can no longer downgrade the whole enrichment.
+- **SKILL bumped to 1.1.3**: `tmeet-meeting.md` gains `--sub-meeting-id` examples, parameter rows and a "when to use it" note (prefer passing the flag to `meeting get` when the user asks for "one of the sessions / last week's run", rather than fetching the whole meeting and filtering downstream); `tmeet-record.md` gains a sub-meeting filter example and the "must be paired with the meeting ID/code" constraint.
+- **`docs/command.md` / `docs/command_en.md` synced**: parameter rows, examples and fallback behaviour for `--sub-meeting-id` added to both `meeting get` and `record search`.
+
+### Fixed
+
+- **Panic protection when reading HTTP responses** (`internal/core/thttp/client.go`): body reads are now wrapped in `recover`, and a nil response or nil `Body` is converted into a regular error. Previously, a misbehaving proxy / custom `RoundTripper`, or a gzip / HTTP2 body nil-dereferencing inside `Read` on a truncated response, would punch through the global panic net in `cmd/root.go` and crash the whole process on a single bad response; it now degrades into a retryable error handled by `retry.Do`.
+
 ## [v1.1.2] - 2026-11-27
 
 ### Added
