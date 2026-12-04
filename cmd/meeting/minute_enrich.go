@@ -146,6 +146,86 @@ func enrichMeetingsWithMinutes(ctx context.Context, tmeet *internal.Tmeet, data 
 	return result
 }
 
+// enrichMeetingsWithMinutesForSubMeeting is a specialized variant of
+// enrichMeetingsWithMinutes for `meeting get --sub-meeting-id`. The caller
+// supplies the exact sub_meeting_id (from the command-line flag); this value
+// overrides whatever would be read from the meeting JSON object. Everything
+// else (API call, response merge, best-effort error handling) is identical
+// to enrichMeetingsWithMinutes.
+func enrichMeetingsWithMinutesForSubMeeting(ctx context.Context, tmeet *internal.Tmeet, data []byte, meetingInfoPath, subMeetingID string) []byte {
+	var meetingData map[string]interface{}
+	if err := json.Unmarshal(data, &meetingData); err != nil {
+		log.Warnf(ctx, "enrichMeetingsWithMinutesForSubMeeting: unmarshal meeting data failed, skip enrich: %v", err)
+		return data
+	}
+
+	meetingInfoList, ok := meetingData[meetingInfoPath].([]interface{})
+	if !ok || len(meetingInfoList) == 0 {
+		log.Debugf(ctx, "enrichMeetingsWithMinutesForSubMeeting: %s missing or empty, skip enrich", meetingInfoPath)
+		return data
+	}
+
+	type meetingRef struct {
+		meetingID string
+		obj       map[string]interface{}
+	}
+	refs := make([]meetingRef, 0, len(meetingInfoList))
+	queries := make([]minuteQuery, 0, len(meetingInfoList))
+	for idx, item := range meetingInfoList {
+		m, ok := item.(map[string]interface{})
+		if !ok {
+			log.Warnf(ctx, "enrichMeetingsWithMinutesForSubMeeting: %s[%d] is not an object, skip", meetingInfoPath, idx)
+			continue
+		}
+		meetingID, _ := m["meeting_id"].(string)
+		if meetingID == "" {
+			log.Warnf(ctx, "enrichMeetingsWithMinutesForSubMeeting: %s[%d] missing meeting_id, skip", meetingInfoPath, idx)
+			continue
+		}
+		refs = append(refs, meetingRef{meetingID: meetingID, obj: m})
+		queries = append(queries, minuteQuery{
+			MeetingID:    meetingID,
+			SubMeetingID: subMeetingID,
+		})
+	}
+	if len(queries) == 0 {
+		log.Debugf(ctx, "enrichMeetingsWithMinutesForSubMeeting: no valid meeting id collected, skip minute query")
+		return data
+	}
+
+	minuteInfos, err := fetchMeetMinutesSummary(ctx, tmeet, queries)
+	if err != nil {
+		log.Errorf(ctx, "enrichMeetingsWithMinutesForSubMeeting: fetch minute summary failed: %v", err)
+		return data
+	}
+
+	lookup := make(map[string]minuteInfo, len(minuteInfos))
+	for _, mi := range minuteInfos {
+		lookup[mi.MeetingID+"|"+mi.SubMeetingID] = mi
+	}
+
+	for _, ref := range refs {
+		key := ref.meetingID + "|" + subMeetingID
+		if mi, found := lookup[key]; found {
+			ref.obj["minute_total_count"] = mi.MinuteTotalCount
+			ref.obj["minutes"] = normalizeMinutes(mi.Minutes)
+			log.Debugf(ctx, "enrichMeetingsWithMinutesForSubMeeting: matched key=%s minute_total_count=%d",
+				key, mi.MinuteTotalCount)
+		} else {
+			ref.obj["minute_total_count"] = 0
+			ref.obj["minutes"] = []interface{}{}
+			log.Debugf(ctx, "enrichMeetingsWithMinutesForSubMeeting: no minute for key=%s", key)
+		}
+	}
+
+	result, err := json.Marshal(meetingData)
+	if err != nil {
+		log.Warnf(ctx, "enrichMeetingsWithMinutesForSubMeeting: marshal enriched data failed, return original: %v", err)
+		return data
+	}
+	return result
+}
+
 // fetchMeetMinutesSummary calls POST /v1/mcp/asr/get-meeting-minutes-summary-mcp
 // to retrieve Yuanbao minute summary for the given meetings.
 func fetchMeetMinutesSummary(ctx context.Context, tmeet *internal.Tmeet, queries []minuteQuery) ([]minuteInfo, error) {
