@@ -240,14 +240,41 @@ func (c *client) doRequest(ctx context.Context, req *Request, method string,
 	if err != nil {
 		return nil, err
 	}
+	// Defensive nil check: although net/http contractually guarantees that
+	// (resp, err) are not both zero-valued, custom RoundTrippers / proxies
+	// have been observed in the wild returning (non-nil, nil) with partially
+	// initialised fields. Treat a nil response as a transport error so the
+	// upper-layer retry loop can recover instead of panicking below.
+	if httpRsp == nil {
+		return nil, fmt.Errorf("http client do request error, response is nil")
+	}
 	defer func() {
 		if httpRsp.Body != nil {
 			_ = httpRsp.Body.Close()
 		}
 	}()
 
-	// Read the response.
-	respBody, err := io.ReadAll(httpRsp.Body)
+	// Read the response body with panic protection.
+	//
+	// Some response Body implementations (notably gzip/http2 transport
+	// wrappers under malformed or truncated server responses) can
+	// nil-dereference inside Read. Without this recover, a single bad
+	// response would crash the entire CLI process via the global panic
+	// safety net in cmd/root.go. Converting the panic to a regular error
+	// lets retry.Do in the rest-proxy layer retry the request, and even if
+	// retries are exhausted the caller still receives a normal error path.
+	var respBody []byte
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				err = fmt.Errorf("panic while reading response body: %v", r)
+			}
+		}()
+		if httpRsp.Body == nil {
+			return
+		}
+		respBody, err = io.ReadAll(httpRsp.Body)
+	}()
 	if err != nil {
 		return nil, err
 	}
