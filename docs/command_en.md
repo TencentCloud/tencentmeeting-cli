@@ -146,12 +146,18 @@ tmeet meeting get --meeting-code <meeting-code>
 |-----------|------|:--------:|-------------|
 | `--meeting-id` | string | one of two | Meeting ID (higher priority than meeting code) |
 | `--meeting-code` | string | one of two | Meeting code |
+| `--sub-meeting-id` | string | — | Sub-meeting ID of a recurring meeting instance; limits enrichment (records / minutes) to that occurrence. If the given ID is not found in this meeting, the request transparently falls back to a full-meeting query and a hint is returned. |
 
 **Examples:**
 
 ```bash
 tmeet meeting get --meeting-id "6953553464429888300"
 tmeet meeting get --meeting-code "931945029"
+
+# Recurring meeting: limit to a specific sub-meeting instance
+tmeet meeting get \
+  --meeting-id "6953553464429888300" \
+  --sub-meeting-id "100001"
 ```
 
 ---
@@ -553,6 +559,7 @@ tmeet record search [options]
 | `--file-type` | string | — | `all` | File type: `video`, `audio`, `transcript`, `upload`, `external`, `all` |
 | `--meeting-id` | string | — | — | Filter by meeting ID |
 | `--meeting-code` | string | — | — | Filter by meeting code, exact match (digits only, no dashes) |
+| `--sub-meeting-id` | string | — | — | Filter by sub-meeting ID of a recurring meeting instance; **must be used together with `--meeting-id` or `--meeting-code`**, otherwise the CLI returns an argument error |
 | `--start` | string | — | — | Query start time (ISO 8601, e.g. `2026-03-12T14:00+08:00`) |
 | `--end` | string | — | — | Query end time (ISO 8601, e.g. `2026-03-12T14:00+08:00`) |
 | `--page-token` | string | — | — | Pagination cursor; take `next_page_token` from the previous response; omit on first request |
@@ -576,6 +583,11 @@ tmeet record search --query "todo" --query-field smart_minutes
 
 # Filter by meeting ID
 tmeet record search --meeting-id "6953553464429888300"
+
+# Filter by a specific sub-meeting of a recurring meeting
+tmeet record search \
+  --meeting-id "6953553464429888300" \
+  --sub-meeting-id "100001"
 
 # Search by time range with file type filter
 tmeet record search \
