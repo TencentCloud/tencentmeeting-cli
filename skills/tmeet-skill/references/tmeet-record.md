@@ -83,6 +83,9 @@ tmeet record search --start "2026-07-01T00:00+08:00" --end "2026-07-31T23:59:59+
 
 # 同一逐字稿检索继续下一页，保留原筛选条件
 tmeet record search --query "季度目标" --query-field transcript_content --page-size 30 --page-token "<next_page_token>"
+
+# 过滤周期性会议中某一场子会议的录制（必须同时传 --meeting-id 或 --meeting-code）
+tmeet record search --meeting-id "100000000" --sub-meeting-id "200000001"
 ```
 
 ### 参数
@@ -94,6 +97,7 @@ tmeet record search --query "季度目标" --query-field transcript_content --pa
 | `--file-type <t>` | 否 | `all` | `video`、`audio`、`transcript`、`upload`、`external`、`all` |
 | `--meeting-id <id>` | 否 | — | 会议 ID 过滤 |
 | `--meeting-code <code>` | 否 | — | 会议号精确过滤，纯数字、不带短横线 |
+| `--sub-meeting-id <id>` | 否（但**必须配合 `--meeting-id` 或 `--meeting-code`** 使用） | — | 周期性会议子会议 ID；仅返回该场子会议下的录制。单独传入而未同时指定会议时，CLI 直接返回参数错误 |
 | `--start <time>` | 否 | 与 end 均省略时为最近 30 天起点 | 开始时间，ISO 8601 |
 | `--end <time>` | 否 | 与 start 均省略时为当前时间 | 结束时间，ISO 8601；与 start 同传时须晚于 start |
 | `--page-token <token>` | 否 | — | 首页不传；续页复制该查询返回的 token |
