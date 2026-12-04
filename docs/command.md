@@ -146,12 +146,18 @@ tmeet meeting get --meeting-code <会议码>
 |------|------|:----:|------|
 | `--meeting-id` | string | 二选一 | 会议 ID（优先级高于会议码） |
 | `--meeting-code` | string | 二选一 | 会议码 |
+| `--sub-meeting-id` | string | — | 周期性会议子会议 ID；传入后仅返回该场子会议对应时间范围内的录制与元宝纪要；若该 ID 在会议中不存在，自动降级为整场会议查询 |
 
 **示例：**
 
 ```bash
 tmeet meeting get --meeting-id "6953553464429888300"
 tmeet meeting get --meeting-code "931945029"
+
+# 周期性会议：只看某一场子会议的录制与纪要
+tmeet meeting get \
+  --meeting-id "6953553464429888300" \
+  --sub-meeting-id "100001"
 ```
 
 ---
@@ -553,6 +559,7 @@ tmeet record search [选项]
 | `--file-type` | string | — | `all` | 文件类型：`video`、`audio`、`transcript`、`upload`、`external`、`all` |
 | `--meeting-id` | string | — | — | 按会议 ID 过滤 |
 | `--meeting-code` | string | — | — | 按会议号过滤（精确匹配，仅数字，无短横线） |
+| `--sub-meeting-id` | string | — | — | 按周期性会议子会议 ID 过滤；**必须与 `--meeting-id` 或 `--meeting-code` 同时使用**，否则会报参数错误 |
 | `--start` | string | — | — | 查询开始时间（ISO 8601，如 `2026-03-12T14:00+08:00`） |
 | `--end` | string | — | — | 查询结束时间（ISO 8601，如 `2026-03-12T14:00+08:00`） |
 | `--page-token` | string | — | — | 分页游标，从上一次响应中返回的 `next_page_token` 获取，首页不传 |
@@ -576,6 +583,11 @@ tmeet record search --query "待办" --query-field smart_minutes
 
 # 按会议 ID 过滤
 tmeet record search --meeting-id "6953553464429888300"
+
+# 周期性会议：按会议 ID + 子会议 ID 过滤
+tmeet record search \
+  --meeting-id "6953553464429888300" \
+  --sub-meeting-id "100001"
 
 # 按时间范围 + 文件类型搜索
 tmeet record search \

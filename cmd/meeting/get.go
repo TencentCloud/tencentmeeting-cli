@@ -16,9 +16,10 @@ import (
 
 // GetOptions holds the options for getting meeting details.
 type GetOptions struct {
-	tmeet       *internal.Tmeet
-	MeetingID   string // Meeting ID, higher priority than meeting code
-	MeetingCode string // Meeting code
+	tmeet        *internal.Tmeet
+	MeetingID    string // Meeting ID, higher priority than meeting code
+	MeetingCode  string // Meeting code
+	SubMeetingID string // optional, sub meeting ID of a recurring meeting instance
 }
 
 // newGetCmd gets meeting details.
@@ -45,6 +46,7 @@ func newGetCmd(tmeet *internal.Tmeet) *cobra.Command {
 	// 填充参数
 	cmd.Flags().StringVar(&opts.MeetingID, "meeting-id", "", "meeting ID, higher priority than `meeting_code`")
 	cmd.Flags().StringVar(&opts.MeetingCode, "meeting-code", "", "meeting code")
+	cmd.Flags().StringVar(&opts.SubMeetingID, "sub-meeting-id", "", "sub meeting ID of a recurring meeting instance")
 
 	cmd.MarkFlagsOneRequired("meeting-id", "meeting-code")
 
@@ -70,6 +72,9 @@ func (o *GetOptions) Run(cmd *cobra.Command, args []string) error {
 	} else {
 		return exception.InvalidArgsError.With("--meeting-id or --meeting-code is empty")
 	}
+	if o.SubMeetingID != "" {
+		queryParams.Set("sub_meeting_id", o.SubMeetingID)
+	}
 
 	req := &thttp.Request{
 		ApiURI:      apiURI,
@@ -81,11 +86,19 @@ func (o *GetOptions) Run(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	// Enrich meeting with full recording snapshot via paginated API.
-	rsp.Data = string(enrichMeetingWithFullRecords(cmd.Context(), o.tmeet, []byte(rsp.Data), "meeting_info_list"))
-
+	hints := make([]string, 0)
+	// Enrich meeting with its recording basic info.
 	// Enrich each meeting with its Yuanbao minute summary.
-	rsp.Data = string(enrichMeetingsWithMinutes(cmd.Context(), o.tmeet, []byte(rsp.Data), "meeting_info_list", false))
+	if subMeetingExists([]byte(rsp.Data), "meeting_info_list", o.SubMeetingID) {
+		rsp.Data = string(enrichMeetingsWithRecordsForSubMeeting(cmd.Context(), o.tmeet, []byte(rsp.Data), "meeting_info_list", o.SubMeetingID))
+		rsp.Data = string(enrichMeetingsWithMinutesForSubMeeting(cmd.Context(), o.tmeet, []byte(rsp.Data), "meeting_info_list", o.SubMeetingID))
+	} else {
+		if o.SubMeetingID != "" {
+			hints = append(hints, "传入的 --sub-meeting-id 在该会议中不存在，已降级为查询整场会议信息（不带子会议过滤）")
+		}
+		rsp.Data = string(enrichMeetingWithFullRecords(cmd.Context(), o.tmeet, []byte(rsp.Data), "meeting_info_list"))
+		rsp.Data = string(enrichMeetingsWithMinutes(cmd.Context(), o.tmeet, []byte(rsp.Data), "meeting_info_list", false))
+	}
 
 	convertMap := map[string]utils.FieldConverter{
 		"start_time":                        utils.TimestampConverter,
@@ -104,6 +117,9 @@ func (o *GetOptions) Run(cmd *cobra.Command, args []string) error {
 		"meeting_info_list.description.attachments.type":        utils.MeetingAttachmentTypeConverter,
 	}
 	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data,
-		output.WithConvert(convertMap))
+		output.WithConvert(convertMap),
+		output.WithHints(func(s string) []string {
+			return hints
+		}))
 	return nil
 }

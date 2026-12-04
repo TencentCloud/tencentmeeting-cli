@@ -308,6 +308,9 @@ tmeet meeting get --meeting-id "100000000"
 
 # 通过会议码查询
 tmeet meeting get --meeting-code "123456789"
+
+# 周期性会议：定位到其中某一场子会议，仅返回该场时间范围内的录制与元宝纪要
+tmeet meeting get --meeting-id "100000000" --sub-meeting-id "200000001"
 ```
 
 ### 参数
@@ -316,8 +319,11 @@ tmeet meeting get --meeting-code "123456789"
 |------|------|------|
 | `--meeting-id <id>` | 二选一 | 会议 ID（优先级高于会议码） |
 | `--meeting-code <code>` | 二选一 | 会议码 |
+| `--sub-meeting-id <id>` | 否 | 周期性会议子会议 ID；传入后 `records[]` 与元宝纪要只保留该子会议时间范围内的条目。**若该 ID 在本会议中不存在，自动降级为整场查询**（不带子会议过滤），响应 `hints` 中会给出中文提示 |
 
 > `--meeting-id` 和 `--meeting-code` 必须提供其中一个。
+
+> **何时用 `--sub-meeting-id`**：用户问「某一场 / 这周那场 / 上周那场」+ 周期会，或需要把某场子会议的录制/纪要单独展示时，优先在 `meeting get` 直接传 `--sub-meeting-id`，而不是先不带它拿到整场结果再在前端二次过滤。
 
 ### 响应关键字段
 

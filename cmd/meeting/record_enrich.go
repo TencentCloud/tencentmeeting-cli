@@ -171,6 +171,82 @@ func enrichMeetingsWithRecords(ctx context.Context, tmeet *internal.Tmeet, data 
 	return result
 }
 
+// enrichMeetingsWithRecordsForSubMeeting is a specialized variant of
+// enrichMeetingsWithRecords for `meeting get --sub-meeting-id`.
+func enrichMeetingsWithRecordsForSubMeeting(ctx context.Context, tmeet *internal.Tmeet, data []byte, meetingInfoPath, subMeetingID string) []byte {
+	var meetingData map[string]interface{}
+	if err := json.Unmarshal(data, &meetingData); err != nil {
+		log.Warnf(ctx, "enrichMeetingsWithRecordsForSubMeeting: unmarshal meeting data failed, skip enrich: %v", err)
+		return data
+	}
+
+	meetingInfoList, ok := meetingData[meetingInfoPath].([]interface{})
+	if !ok || len(meetingInfoList) == 0 {
+		log.Debugf(ctx, "enrichMeetingsWithRecordsForSubMeeting: %s missing or empty, skip enrich", meetingInfoPath)
+		return data
+	}
+
+	type meetingRef struct {
+		meetingID string
+		obj       map[string]interface{}
+	}
+	refs := make([]meetingRef, 0, len(meetingInfoList))
+	idInfos := make([]meetingIDInfo, 0, len(meetingInfoList))
+	for idx, item := range meetingInfoList {
+		m, ok := item.(map[string]interface{})
+		if !ok {
+			log.Warnf(ctx, "enrichMeetingsWithRecordsForSubMeeting: %s[%d] is not an object, skip", meetingInfoPath, idx)
+			continue
+		}
+		meetingID, _ := m["meeting_id"].(string)
+		if meetingID == "" {
+			log.Warnf(ctx, "enrichMeetingsWithRecordsForSubMeeting: %s[%d] missing meeting_id, skip", meetingInfoPath, idx)
+			continue
+		}
+		refs = append(refs, meetingRef{meetingID: meetingID, obj: m})
+		idInfos = append(idInfos, meetingIDInfo{
+			MeetingID:    meetingID,
+			SubMeetingID: subMeetingID,
+		})
+	}
+	if len(idInfos) == 0 {
+		log.Debugf(ctx, "enrichMeetingsWithRecordsForSubMeeting: no valid meeting id collected, skip record query")
+		return data
+	}
+
+	recordInfos, err := fetchMeetRecordBasicInfos(ctx, tmeet, idInfos)
+	if err != nil {
+		log.Errorf(ctx, "enrichMeetingsWithRecordsForSubMeeting: fetch record basic infos failed: %v", err)
+		return data
+	}
+
+	lookup := make(map[string]recordBasicInfo, len(recordInfos))
+	for _, ri := range recordInfos {
+		lookup[ri.MeetingID+"|"+ri.SubMeetingID] = ri
+	}
+
+	for _, ref := range refs {
+		key := ref.meetingID + "|" + subMeetingID
+		if ri, found := lookup[key]; found {
+			ref.obj["records_total_count"] = ri.RecordsTotalCount
+			ref.obj["records"] = normalizeRecords(ri.Records)
+			log.Debugf(ctx, "enrichMeetingsWithRecordsForSubMeeting: matched key=%s records_total_count=%d",
+				key, ri.RecordsTotalCount)
+		} else {
+			ref.obj["records_total_count"] = 0
+			ref.obj["records"] = []interface{}{}
+			log.Debugf(ctx, "enrichMeetingsWithRecordsForSubMeeting: no record for key=%s", key)
+		}
+	}
+
+	result, err := json.Marshal(meetingData)
+	if err != nil {
+		log.Warnf(ctx, "enrichMeetingsWithRecordsForSubMeeting: marshal enriched data failed, return original: %v", err)
+		return data
+	}
+	return result
+}
+
 // fetchMeetRecordBasicInfos calls POST /v1/mcp/records/meet-basic-info to
 // retrieve recording basic info for the given meetings.
 func fetchMeetRecordBasicInfos(ctx context.Context, tmeet *internal.Tmeet, idInfos []meetingIDInfo) ([]recordBasicInfo, error) {
@@ -318,6 +394,48 @@ func fetchFullRecordBasicInfo(ctx context.Context, tmeet *internal.Tmeet, meetin
 // subtree, so subject / url / state / media_start_time etc. are all retained
 // without a sub-field list.
 var recordEnrichmentFields = []string{"records", "records_total_count"}
+
+// subMeetingExists reports whether data[meetingInfoPath][*].sub_meetings[*]
+// contains an entry whose sub_meeting_id equals subMeetingID. It is used by
+// `meeting get --sub-meeting-id` to decide whether to take the sub-meeting
+// enrich path or fall back to the parent meeting enrich logic (with a hint
+// telling the user the flag value was not found).
+//
+// Returns false when subMeetingID is empty, the sub_meetings array is missing,
+// no entry matches, or JSON parsing fails.
+func subMeetingExists(data []byte, meetingInfoPath, subMeetingID string) bool {
+	if subMeetingID == "" {
+		return false
+	}
+	var meetingData map[string]interface{}
+	if err := json.Unmarshal(data, &meetingData); err != nil {
+		return false
+	}
+	meetingInfoList, ok := meetingData[meetingInfoPath].([]interface{})
+	if !ok {
+		return false
+	}
+	for _, item := range meetingInfoList {
+		m, ok := item.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		subMeetings, ok := m["sub_meetings"].([]interface{})
+		if !ok {
+			continue
+		}
+		for _, sub := range subMeetings {
+			sm, ok := sub.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			if id, _ := sm["sub_meeting_id"].(string); id == subMeetingID {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // normalizeRecords ensures the records slice is never nil so every meeting
 // always emits a records array in the output. It also renames the API's
