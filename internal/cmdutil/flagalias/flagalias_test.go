@@ -200,6 +200,113 @@ func TestBind_PreservesExistingPreRunE(t *testing.T) {
 	}
 }
 
+// newTimeRangeCmd builds a command exposing the canonical --start / --end
+// string flags so the shared time-range alias tests have something to bind to.
+func newTimeRangeCmd() (*cobra.Command, *string, *string) {
+	var start, end string
+	cmd := &cobra.Command{
+		Use:  "search",
+		RunE: func(cmd *cobra.Command, args []string) error { return nil },
+	}
+	cmd.Flags().StringVar(&start, "start", "", "start time")
+	cmd.Flags().StringVar(&end, "end", "", "end time")
+	return cmd, &start, &end
+}
+
+// TimeRangeSpecs must expose exactly the two canonical specs with their
+// --start-time / --end-time aliases and nothing else.
+func TestTimeRangeSpecs_Shape(t *testing.T) {
+	specs := TimeRangeSpecs()
+	if len(specs) != 2 {
+		t.Fatalf("len(specs) = %d, want 2", len(specs))
+	}
+
+	got := map[string][]string{}
+	for _, s := range specs {
+		got[s.Canonical] = append([]string{}, s.Aliases...)
+	}
+
+	for _, tc := range []struct{ canonical, alias string }{
+		{"start", "start-time"},
+		{"end", "end-time"},
+	} {
+		aliases, ok := got[tc.canonical]
+		if !ok {
+			t.Fatalf("missing canonical spec %q", tc.canonical)
+		}
+		if len(aliases) != 1 || aliases[0] != tc.alias {
+			t.Fatalf("aliases for %q = %v, want [%q]", tc.canonical, aliases, tc.alias)
+		}
+	}
+}
+
+// Each call must hand back an independent slice so a caller that mutates the
+// result cannot corrupt the shared definition used by other commands.
+func TestTimeRangeSpecs_IsolatedCopy(t *testing.T) {
+	first := TimeRangeSpecs()
+	first[0].Aliases[0] = "mutated"
+	first[0].Canonical = "mutated"
+
+	second := TimeRangeSpecs()
+	if second[0].Canonical != "start" || second[0].Aliases[0] != "start-time" {
+		t.Fatalf("shared spec was mutated: %+v", second[0])
+	}
+}
+
+// BindTimeRange makes --start-time / --end-time resolve to the canonical
+// --start / --end flags.
+func TestBindTimeRange_AliasesResolve(t *testing.T) {
+	cmd, start, end := newTimeRangeCmd()
+	BindTimeRange(cmd)
+
+	if err := runWithArgv(t, cmd, []string{"--start-time", "a", "--end-time", "b"}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if *start != "a" || *end != "b" {
+		t.Fatalf("start = %q, end = %q, want a / b", *start, *end)
+	}
+}
+
+// Extra specs supplied by a caller (e.g. --query) are merged with the time
+// range aliases in a single Bind, so both families work and the caller does
+// not need a second Bind call.
+func TestBindTimeRange_MergesExtraSpecs(t *testing.T) {
+	cmd, start, _ := newTimeRangeCmd()
+	var query string
+	cmd.Flags().StringVar(&query, "query", "", "search keyword")
+
+	BindTimeRange(cmd, Spec{Canonical: "query", Aliases: []string{"keyword"}})
+
+	if err := runWithArgv(t, cmd, []string{"--keyword", "kw", "--start-time", "a"}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if query != "kw" || *start != "a" {
+		t.Fatalf("query = %q, start = %q, want kw / a", query, *start)
+	}
+}
+
+// BindTimeRange must install exactly one PreRunE wrapper: aliases merged in a
+// single Bind call are all covered by that one conflict check.
+func TestBindTimeRange_SinglePreRunE(t *testing.T) {
+	cmd, _, _ := newTimeRangeCmd()
+	var query string
+	cmd.Flags().StringVar(&query, "query", "", "search keyword")
+
+	BindTimeRange(cmd, Spec{Canonical: "query", Aliases: []string{"keyword"}})
+
+	if cmd.PreRunE == nil {
+		t.Fatal("expected a PreRunE to be installed")
+	}
+	// Aliases from both the built-in time-range group and the caller's spec
+	// must be guarded by that single wrapper.
+	if err := runWithArgv(t, cmd, []string{"--start", "a", "--start-time", "b"}); err == nil {
+		t.Fatal("expected start alias/canonical conflict to be rejected")
+	}
+	if err := runWithArgv(t, cmd, []string{"--query", "a", "--keyword", "b"}); err == nil {
+		t.Fatal("expected query alias/canonical conflict to be rejected")
+	}
+}
+
 // Misconfiguration must fail fast via panic at Bind time.
 func TestBind_PanicsOnMisconfig(t *testing.T) {
 	cases := []struct {
