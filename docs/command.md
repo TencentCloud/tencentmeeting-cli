@@ -72,7 +72,7 @@ tmeet meeting create --subject <主题> --start <开始时间> --end <结束时�
 | `--water-mark-type` | int | — | `2` | 文字水印：`0`-单排，`1`-双排，`2`-关闭<br>● 个人账号：默认为2<br>● 企业/组织账号：<br>  ✧ 企业设置强制态-使用企业设置作为强制态，入参不生效<br>  ✧ 企业未设置强制态-使用企业设置作为默认值，入参覆盖默认值 |
 | `--audio-watermark` | bool | — | `false` | 音频水印：`true`-开启，`false`-关闭<br>● 个人账号：默认为false<br>● 企业/组织账号：<br>  ✧ 企业设置强制态-使用企业设置作为强制态，入参不生效<br>  ✧ 企业未设置强制态-使用企业设置作为默认值，入参覆盖默认值 |
 | `--auto-record-type` | string | — | `none` | 主持人入会后自动录制会议：`none`-关，`cloud`-云录制<br>● 个人账号：默认none<br>● 企业/组织账号：<br>  ✧ 企业设置强制态-使用企业设置作为强制态，入参不生效<br>  ✧ 企业未设置强制态-使用企业设置作为默认值，入参覆盖默认值 |
-| `--auto-asr` | bool | — | `false` | 自动文字转写：`true`-开，`false`-关<br>● 个人账号：默认false<br>● 企业/组织账号：<br>  ✧ 企业设置强制态-使用企业设置作为强制态，入参不生效<br>  ✧ 企业未设置强制态-使用企业设置作为默认值，入参覆盖默认值 |
+| `--auto-asr` | bool | — | `false` | 自动文字逐字稿：`true`-开，`false`-关<br>● 个人账号：默认false<br>● 企业/组织账号：<br>  ✧ 企业设置强制态-使用企业设置作为强制态，入参不生效<br>  ✧ 企业未设置强制态-使用企业设置作为默认值，入参覆盖默认值 |
 | `--allow-after-meeting-view` | bool | — | `false` | 允许参会人会后查看逐字稿：`true`-允许，`false`-不允许。默认 `false`，不传则不向 API 传递该参数；显式关闭需使用 `--allow-after-meeting-view=false` |
 | `--description` | string | — | — | 会议描述文本 |
 | `--attachment` | strings | — | — | 本地附件路径；**多个附件请重复传参**，不支持英文逗号分隔（文件名允许包含英文逗号）；任一附件上传失败则整体回滚，不创建会议 |
@@ -105,7 +105,7 @@ tmeet meeting create \
   --end "2026-04-10T15:00+08:00" \
   --invitees "open_id1,open_id2,open_id3"
 
-# 创建会议并显式关闭音频水印 / 自动文字转写
+# 创建会议并显式关闭音频水印 / 自动文字逐字稿
 # 注：bool 参数传 false 必须使用 = 形式，不能用空格
 tmeet meeting create \
   --subject "无水印会议" \
@@ -229,7 +229,7 @@ tmeet meeting update \
   --start "2026-04-17T10:00+08:00" \
   --end "2026-04-17T11:00+08:00"
 
-# 显式关闭音频水印 / 自动文字转写
+# 显式关闭音频水印 / 自动文字逐字稿
 # 注：bool 参数传 false 必须使用 = 形式，不能用空格
 tmeet meeting update \
   --meeting-id "6953553464429888300" \
@@ -546,8 +546,6 @@ tmeet meeting attachment-download \
 
 按关键词、会议号、会议 ID、时间范围、文件类型等条件搜索或列出录制。所有过滤参数均为可选，可任意组合；不传 `--query` 时以“按范围列录制”语义运行。
 
-> **入口对照**：`record search` 对应腾讯会议客户端/APP 的「回顾」入口；你所说的“回顾/会议回顾”即指此处的录制搜索。命令与字段统一用 `record`/录制，二者为同一概念。
-
 ```bash
 tmeet record search [选项]
 ```
@@ -555,7 +553,7 @@ tmeet record search [选项]
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|:----:|--------|------|
 | `--query` | string | — | — | 搜索关键词（最大长度 50） |
-| `--query-field` | string | — | `all` | `--query` 的搜索字段：`subject`-录制主题；`creator`-会议创建者昵称/备注名；`transcript_content`-文件中的逐字稿内容；`smart_minutes`-文件中的智能纪要内容（摘要 + 待办）；`timeline`-文件中的时间轴内容；`todo`-智能纪要待办；`all`-搜索所有字段 |
+| `--query-field` | string | — | `all` | `--query` 的搜索字段：`subject`-录制主题；`creator`-会议创建者昵称/备注名；`transcript_content`-文件中的逐字稿内容；`smart_minutes`-文件中的纪要内容（摘要 + 待办）；`timeline`-文件中的时间轴内容；`todo`-纪要待办；`all`-搜索所有字段 |
 | `--file-type` | string | — | `all` | 文件类型：`video`、`audio`、`transcript`、`upload`、`external`、`all` |
 | `--meeting-id` | string | — | — | 按会议 ID 过滤 |
 | `--meeting-code` | string | — | — | 按会议号过滤（精确匹配，仅数字，无短横线） |
@@ -578,7 +576,7 @@ tmeet record search \
 # 按逐字稿关键词搜索
 tmeet record search --query "季度目标" --query-field transcript_content
 
-# 按智能纪要内容搜索
+# 按纪要内容搜索
 tmeet record search --query "待办" --query-field smart_minutes
 
 # 按会议 ID 过滤
@@ -605,7 +603,7 @@ tmeet record search \
 
 #### `record content` — 读录制内容（`--action` 五选一）
 
-`record content` 用于读取录制文件的各类内容，通过 `--action` 指定具体能力：`minutes`（智能纪要）/ `todos`（智能待办）/ `transcript`（逐字稿详情 / 分享链接列表 / 文件内搜索）/ `paragraphs`（逐字稿段落列表）/ `timeline`（智能时间轴）。
+`record content` 用于读取录制文件的各类内容，通过 `--action` 指定具体能力：`minutes`（纪要）/ `todos`（智能待办）/ `transcript`（逐字稿详情 / 分享链接列表 / 文件内搜索）/ `paragraphs`（逐字稿段落列表）/ `timeline`（智能时间轴）。
 
 ```bash
 tmeet record content --action <minutes|todos|transcript|paragraphs|timeline> [选项]
@@ -634,10 +632,10 @@ tmeet record content --action <minutes|todos|transcript|paragraphs|timeline> [�
 **示例：**
 
 ```bash
-# minutes：单文件智能纪要
+# minutes：单文件纪要
 tmeet record content --action minutes --record-file-id "file_abc123" --lang zh
 
-# minutes：按分享链接分页拉取智能纪要列表
+# minutes：按分享链接分页拉取纪要列表
 tmeet record content --action minutes \
   --share-url "https://meeting.tencent.com/recording/xxxxx" \
   --page-size 5
@@ -678,8 +676,6 @@ tmeet record content --action timeline --record-file-id "file_abc123" --lang zh
 `record access` 用于查询录制的访问相关信息，通过 `--action` 指定具体能力：`address`（播放地址）/ `sharing`（分享设置，含参会人/受邀人可查看范围）/ `members`（已授权成员列表）/ `settings`（智能录制配置）/ `participant-permission`（参会人和受邀人查看权限）。
 
 > **「参会人/受邀人能看到什么、能不能看逐字稿」用 `--action sharing`**：读响应 `current.participants_invitees_scope`，其文案（如「可查看整场会议的逐字稿」「可查看参会期间的逐字稿」）原样转述，不要改写。`record access` 只有 `address / sharing / members / settings` 四个 action，不存在 `participant-permission`，勿臆造。
-
-> **入口对照**：`record access` 查询的是录制（即腾讯会议客户端/APP「回顾」入口下的录制文件）的访问信息；命令与字段统一用 `record`/录制，与 APP 的「回顾」为同一概念。
 
 ```bash
 tmeet record access --action <address|sharing|members|settings|participant-permission> [选项]
@@ -751,7 +747,7 @@ tmeet record share-set --action <sharing|participant-permission> --meeting-recor
 | `--expired-time-type` | int | — | — | **仅 `sharing`**：链接有效期类型：`0`-永久，`1`-7天，`2`-15天，`3`-30天，`4`-自定义（须同时传 `--expired-time`） |
 | `--expired-time` | string | — | — | **仅 `sharing`**：自定义过期时间（ISO 8601，如 `2026-12-31T23:59+08:00`）；仅 `--expired-time-type=4` 时生效 |
 | `--download-enable` | bool | — | — | **仅 `sharing`**：是否允许观看者下载录制。企业锁定下载时后端忽略本项，变更后应以后端实际响应为准 |
-| `--view-minutes-enable` | bool | — | — | **仅 `sharing`**：允许成员查看录制转写 |
+| `--view-minutes-enable` | bool | — | — | **仅 `sharing`**：允许成员查看录制逐字稿 |
 | `--rooms-enable` | bool | — | — | **仅 `sharing`**：是否允许 Rooms 会议室设备查看本录制 |
 | `--add-members` | stringArray | — | — | **仅 `sharing`**：批量添加授权成员，格式 `openid:permission`（`0`=查看 `1`=管理，默认 `0`），可重复传入 |
 | `--remove-members` | stringArray | — | — | **仅 `sharing`**：批量移除授权成员，格式 `openid`，可重复传入 |
@@ -764,7 +760,7 @@ tmeet record share-set --action <sharing|participant-permission> --meeting-recor
 | `1` | 可查看参会期间的逐字稿 |
 | `2` | 可查看整场会议的逐字稿和纪要 |
 | `3` | 需指定分享或者链接分享 |
-| `4` | 可查看全部回顾内容 |
+| `4` | 可查看全部录制内容 |
 | `5` | 可查看整场会议的纪要 |
 
 **示例：**
@@ -798,7 +794,7 @@ tmeet record share-set \
   --add-members "openid_c:0" \
   --remove-members "openid_d"
 
-# participant-permission：设置参会人和受邀人可查看整场会议回顾（仅创建者）
+# participant-permission：设置参会人和受邀人可查看整场会议录制（仅创建者）
 tmeet record share-set \
   --action participant-permission \
   --meeting-record-id "1234567890" \
@@ -1276,11 +1272,11 @@ tmeet control kick \
 
 ---
 
-### minutes — 元宝纪要
+### minutes — 元宝笔记
 
-#### `minutes search` — 搜索元宝纪要
+#### `minutes search` — 搜索元宝笔记
 
-按关键词、时间范围搜索元宝纪要。所有过滤参数均为可选，可任意组合。
+按关键词、时间范围搜索元宝笔记。所有过滤参数均为可选，可任意组合。
 
 ```bash
 tmeet minutes search [选项]
@@ -1319,9 +1315,9 @@ tmeet minutes search \
 
 ---
 
-#### `minutes get` — 查询元宝纪要详情
+#### `minutes get` — 查询元宝笔记详情
 
-通过纪要 ID 或会议 ID 查询元宝纪要详情。`--minute-id`、`--meeting-id` 二选一。
+通过纪要 ID 或会议 ID 查询元宝笔记详情。`--minute-id`、`--meeting-id` 二选一。
 
 ```bash
 tmeet minutes get (--minute-id <纪要ID> | --meeting-id <会议ID>) [选项]
@@ -1335,7 +1331,7 @@ tmeet minutes get (--minute-id <纪要ID> | --meeting-id <会议ID>) [选项]
 | `--overview` | bool | — | `true` | 是否获取会议概览 |
 | `--summary-points` | bool | — | `true` | 是否获取要点 |
 | `--todos` | bool | — | `true` | 是否获取待办 |
-| `--short-summary` | bool | — | `false` | 是否获取实时总结历史序列 |
+| `--short-summary` | bool | — | `false` | 是否获取实时笔记历史序列 |
 | `--page-token` | string | — | — | 分页游标，当一个 `meeting_id` 返回多份纪要时可用 |
 | `--page-size` | int | — | `10` | 每页大小，默认 10，最大 30 |
 
