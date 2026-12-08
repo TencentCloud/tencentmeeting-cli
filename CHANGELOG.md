@@ -2,6 +2,27 @@
 
 All notable changes to tmeet will be documented in this file, following the [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) convention.
 
+## [v1.1.4] - 2026-12-08
+
+### Added
+
+- **Read-after-write for write commands**: `meeting create` / `meeting update` now fetch the freshly written meeting immediately after a successful write and return the authoritative detail instead of the sparse write response, so an agent no longer needs a follow-up query to confirm the write took effect (saving one model round-trip plus one CLI call per write). On a successful read-back, `data` carries the latest meeting state and a hint states the data is already current; on any failure (timeout, empty body, unextractable key) the original write response is returned untouched, so read-back can never make a write command behave worse. A new global `--no-read-back` flag disables the behaviour.
+- **Time-range flag aliases**: every command exposing `--start` / `--end` (meeting create/update/list/list-ended/search, record search, minutes search, participant reports, log export, etc.) now also accepts the `--start-time` / `--end-time` spellings at parse time; aliases stay hidden from `--help` and are reported as unknown when combined with their canonical form.
+- **Query flag aliases for `contact search`**: `--username` now also accepts `--keyword` / `--keywords` / `--text` / `--query`, aligning the contact lookup command with the search-command naming convention.
+- **Unknown-flag suggestions**: a mistyped flag now appends a Git-style "Did you mean this?" block to the parse error. Two independent recall channels — weighted Levenshtein (for real typos) and bidirectional prefix matching (for plausible guesses) — are ranked in separate tiers so a high-confidence typo match is never diluted by a lower-confidence prefix guess.
+- **Version-info local caching**: the runtime upgrade-notice path now caches the version-info payload locally (default TTL one hour), decoupling the "is a prompt warranted" decision from the upstream API so already-latest / blacklisted invocations do not re-hit the version endpoint every time. Explicit `update check` / `update run` still bypass the cache.
+- **Transcript output flattened and enriched**: `record content --action transcript` flattens the heavily nested minutes-paragraph tree into an agent-consumable shape (paragraph id, speaker, speaker OpenID, start/end time, text), adds a new `speaker_open_id` field, and renders start/end times as human-readable `HH:MM:SS` / `MM:SS` instead of raw millisecond timestamps.
+
+### Changed
+
+- **Product terminology unified**: "transcription" wording is normalised to "transcript" and "recap/review" to "recording" across record types, participant/invitee viewing-permission enums, and event-subscription descriptions.
+- **`record content --action transcript` no longer relies on `--compact`**: since the transcript output is now flattened by default, the command stops going through the compact whitelist trimming path.
+- **SKILL bumped to 1.1.4 and reference docs restructured**: the tmeet skill reference documentation is reorganised from large per-module files into fine-grained per-subcommand files (meeting / record / event / control / report / minutes / contact ...), and new scenario guides are added (meeting query, schedule query, content query, record permission, event subscription, feedback); the skill description also states clearer triggering scenarios.
+
+### Removed
+
+- **Skill "installation & init" and "auth" chapters removed**: installation / authentication guidance is pushed down to the corresponding command-level reference docs to be loaded on demand, and the `agent_init.py` script is dropped — agent identity initialisation is no longer the skill script's responsibility.
+
 ## [v1.1.3] - 2026-12-04
 
 ### Added
