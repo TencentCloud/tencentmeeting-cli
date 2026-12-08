@@ -675,7 +675,7 @@ func registerSmartTranscripts() {
 	RegisterKey(KeyDef{
 		Key:         "smart.transcripts",
 		Domain:      "smart",
-		Description: "录制转写生成事件",
+		Description: "录制逐字稿生成事件",
 		JQRootPath:  ".payload",
 		ParamsSchema: map[string]ParamDef{
 			"meeting_id": {
@@ -702,12 +702,12 @@ func registerSmartTranscripts() {
           "operate_time": { "type": "integer", "description": "毫秒级别事件操作时间戳" },
           "recording_files": {
             "type": "array",
-            "description": "转写文件列表",
+            "description": "逐字稿文件列表",
             "items": {
               "type": "object",
               "properties": {
                 "record_file_id": { "type": "string", "description": "录制文件 ID" },
-                "lang":           { "type": "string", "description": "转写文件语言" }
+                "lang":           { "type": "string", "description": "逐字稿文件语言" }
               }
             }
           },
@@ -768,7 +768,7 @@ func registerSmartMinutes() {
 	RegisterKey(KeyDef{
 		Key:         "smart.minutes",
 		Domain:      "smart",
-		Description: "智能纪要生成事件",
+		Description: "纪要生成事件",
 		JQRootPath:  ".payload",
 		ParamsSchema: map[string]ParamDef{
 			"meeting_id": {
