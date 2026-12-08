@@ -14,6 +14,7 @@ import (
 	"tmeet/cmd/tshoot"
 	"tmeet/cmd/update"
 	"tmeet/internal"
+	"tmeet/internal/cmdutil/flagutil"
 	"tmeet/internal/common"
 	"tmeet/internal/config"
 	"tmeet/internal/crash"
@@ -106,6 +107,8 @@ func Execute() (exitCode int) {
 	}
 	rootCmd.SetContext(tmeet.TCtx)
 	tmeet.CLIVersion = Version
+	// Append a "Did you mean" suggestion to unknown-flag errors for all subcommands.
+	rootCmd.SetFlagErrorFunc(flagutil.WrapUnknownFlag)
 	// Supports -V uppercase short flag for version query.
 	rootCmd.Flags().BoolP("version", "V", false, "version for tmeet")
 	// All subcommands inherit the --format flag, supporting json (default, compact) | json-pretty (indented).
@@ -114,6 +117,11 @@ func Execute() (exitCode int) {
 	// the response packet results print only a few necessary fields.
 	rootCmd.PersistentFlags().Bool("compact", false,
 		"compact output: the response packet results print only a few necessary fields")
+	// All subcommands inherit --no-read-back; when true, write commands print
+	// only their raw write response and skip the automatic post-write GET.
+	rootCmd.PersistentFlags().Bool("no-read-back", false,
+		"disable the automatic read-after-write GET for write commands; "+
+			"when set, only the raw write response is printed (saves one GET)")
 
 	// Add subcommand: auth
 	rootCmd.AddCommand(auth.NewBaseCmd(tmeet))

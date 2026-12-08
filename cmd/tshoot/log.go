@@ -15,6 +15,7 @@ import (
 	"tmeet/internal"
 	"tmeet/internal/cmdutil"
 	"tmeet/internal/cmdutil/apicmdctx"
+	"tmeet/internal/cmdutil/flagalias"
 	"tmeet/internal/config"
 	"tmeet/internal/core/thttp"
 	"tmeet/internal/exception"
@@ -49,6 +50,8 @@ func newLogCmd(tmeet *internal.Tmeet) *cobra.Command {
 	cmd.Flags().StringVar(&opts.StartTime, "start", "", "query start time (ISO 8601, e.g. 2026-03-12T14:00+08:00)")
 	cmd.Flags().StringVar(&opts.EndTime, "end", "", "query end time (ISO 8601, e.g. 2026-03-12T14:00+08:00)")
 	cmd.Flags().BoolVar(&opts.Upload, "upload", false, "upload log to server, login required")
+
+	flagalias.BindTimeRange(cmd)
 
 	cmd.MarkFlagsRequiredTogether("start", "end")
 	return cmd

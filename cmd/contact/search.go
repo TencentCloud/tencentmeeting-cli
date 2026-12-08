@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"tmeet/internal"
 	"tmeet/internal/cmdutil"
+	"tmeet/internal/cmdutil/flagalias"
 	middleWare "tmeet/internal/cmdutil/middleware"
 	"tmeet/internal/core/thttp"
 	"tmeet/internal/output"
@@ -41,6 +42,10 @@ func newSearchCmd(tmeet *internal.Tmeet) *cobra.Command {
 
 	// mark required flags
 	_ = cmd.MarkFlagRequired("username")
+
+	flagalias.Bind(cmd, []flagalias.Spec{
+		{Canonical: "username", Aliases: []string{"keyword", "keywords", "text", "query"}},
+	})
 
 	return cmd
 }

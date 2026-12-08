@@ -100,7 +100,24 @@ func (o *GetOptions) Run(cmd *cobra.Command, args []string) error {
 		rsp.Data = string(enrichMeetingsWithMinutes(cmd.Context(), o.tmeet, []byte(rsp.Data), "meeting_info_list", false))
 	}
 
-	convertMap := map[string]utils.FieldConverter{
+	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data,
+		output.WithConvert(meetingDetailConvertMap()),
+		output.WithHints(func(s string) []string {
+			return hints
+		}))
+	return nil
+}
+
+// meetingDetailConvertMap returns the field-conversion table for a single
+// meeting detail payload (the shape returned by `meeting get --meeting-id`
+// and by the read-back performed after `meeting create/update`). Keeping the
+// table in one place guarantees the read-back output is byte-for-byte
+// consistent with what a direct `meeting get` would print.
+//
+// A fresh map is returned on every call so callers cannot mutate each
+// other's copy.
+func meetingDetailConvertMap() map[string]utils.FieldConverter {
+	return map[string]utils.FieldConverter{
 		"start_time":                        utils.TimestampConverter,
 		"end_time":                          utils.TimestampConverter,
 		"meeting_info_list.status":          utils.MeetingStatusConverter,
@@ -116,10 +133,4 @@ func (o *GetOptions) Run(cmd *cobra.Command, args []string) error {
 		"meeting_info_list.description.attachments.upload_time": utils.TimestampConverter,
 		"meeting_info_list.description.attachments.type":        utils.MeetingAttachmentTypeConverter,
 	}
-	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data,
-		output.WithConvert(convertMap),
-		output.WithHints(func(s string) []string {
-			return hints
-		}))
-	return nil
 }

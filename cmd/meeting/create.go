@@ -5,7 +5,9 @@ import (
 	"strconv"
 	"tmeet/internal"
 	"tmeet/internal/cmdutil"
+	"tmeet/internal/cmdutil/flagalias"
 	middleWare "tmeet/internal/cmdutil/middleware"
+	"tmeet/internal/cmdutil/readback"
 	"tmeet/internal/core/thttp"
 	"tmeet/internal/exception"
 	"tmeet/internal/output"
@@ -144,6 +146,8 @@ func newCreateCmd(tmeet *internal.Tmeet) *cobra.Command {
 		"local attachment path; repeat the flag for multiple files "+
 			"(max 20, aggregate 100MB)")
 
+	flagalias.BindTimeRange(cmd)
+
 	_ = cmd.MarkFlagRequired("subject")
 	_ = cmd.MarkFlagRequired("start")
 	_ = cmd.MarkFlagRequired("end")
@@ -261,9 +265,25 @@ func (o *CreateOptions) Run(cmd *cobra.Command, args []string) error {
 		"only_user_join_type": utils.MeetingJoinTypeConverter,
 	}
 
-	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data,
-		output.WithConvert(convertMap),
-		output.WithHints(o.Hints))
+	// Read-after-write: after a successful create, fetch the freshly created
+	// meeting so the agent gets the authoritative state in one round-trip.
+	// On success `data` is replaced by the detail payload (converted with the
+	// same table `meeting get` uses) and a hint is appended. On any failure
+	// the original write response is printed verbatim, without extra hints.
+	readback.Do(readback.Context(cmd), o.tmeet, rsp.TraceId, rsp.Message, rsp.Data, o.Hints(rsp.Data),
+		meetingReadBackReader(func() string { return extractMeetingIDFromCreate(rsp.Data) }),
+		func(r readback.Result) {
+			hints := r.Hints
+			if r.Ok {
+				output.FormatPrint(cmd, r.TraceID, r.Message, r.ReadData,
+					output.WithConvert(meetingDetailConvertMap()),
+					output.WithHints(func(string) []string { return hints }))
+				return
+			}
+			output.FormatPrint(cmd, r.TraceID, r.Message, r.WriteData,
+				output.WithConvert(convertMap),
+				output.WithHints(func(string) []string { return hints }))
+		})
 	return nil
 }
 

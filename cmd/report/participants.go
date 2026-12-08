@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"tmeet/internal"
 	"tmeet/internal/cmdutil"
+	"tmeet/internal/cmdutil/flagalias"
 	middleWare "tmeet/internal/cmdutil/middleware"
 	"tmeet/internal/core/thttp"
 	"tmeet/internal/exception"
@@ -50,6 +51,8 @@ func newParticipantsCmd(tmeet *internal.Tmeet) *cobra.Command {
 	cmd.Flags().StringVar(&opts.EndTime, "end", "", "query end time (ISO 8601, e.g. 2026-03-12T14:00+08:00)")
 	cmd.Flags().StringVar(&opts.PageToken, "page-token", "", "page token for pagination")
 	cmd.Flags().IntVar(&opts.PageSize, "page-size", 100, "page size, default 100, max 100")
+
+	flagalias.BindTimeRange(cmd)
 
 	// mark required flags
 	_ = cmd.MarkFlagRequired("meeting-id")
