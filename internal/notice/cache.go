@@ -90,3 +90,56 @@ func clearLastNotice(openId string) error {
 	}
 	return fc.Delete(keyLastNotice)
 }
+
+// versionInfoCacheTTL is the fixed window the runtime-notice path caches
+// the version-info payload for. Decoupled from notice_gap: notice_gap
+// gates how often the user sees a prompt, this one gates how often we
+// hit the upstream API. Explicit commands (update check/run) ignore it.
+const versionInfoCacheTTL = 1 * time.Hour
+
+// loadVersionInfoCache returns the locally cached version-info payload
+// when still fresh. Any corruption / IO error degrades to a miss.
+func loadVersionInfoCache(openId string) (*CachedPayload, bool) {
+	fc, err := newCache(openId)
+	if err != nil {
+		return nil, false
+	}
+	data, fresh, err := fc.Get(keyVersionInfo)
+	if err != nil || !fresh || len(data) == 0 {
+		return nil, false
+	}
+	var p CachedPayload
+	if err := json.Unmarshal(data, &p); err != nil {
+		return nil, false
+	}
+	return &p, true
+}
+
+// saveVersionInfoCache persists payload with TTL = versionInfoCacheTTL.
+// Best-effort: a write failure only means the next runtime-notice call
+// will re-fetch.
+func saveVersionInfoCache(openId string, p *CachedPayload) error {
+	if p == nil {
+		return nil
+	}
+	fc, err := newCache(openId)
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	return fc.Set(keyVersionInfo, data, versionInfoCacheTTL)
+}
+
+// clearVersionInfoCache removes the cached payload. Called by
+// `tmeet update run` on success so the next runtime-notice call does not
+// re-decide against the pre-upgrade target. Idempotent.
+func clearVersionInfoCache(openId string) error {
+	fc, err := newCache(openId)
+	if err != nil {
+		return err
+	}
+	return fc.Delete(keyVersionInfo)
+}

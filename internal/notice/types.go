@@ -46,6 +46,11 @@ const keyLastNotice = "last_notice.json"
 // Stored under the same per-account directory as keyLastNotice.
 const keyPreference = "preference.json"
 
+// keyVersionInfo is the filecache key for the per-account cached
+// version-info payload used by the runtime notice path to throttle
+// upstream RPC calls independently of the user-facing notice_gap.
+const keyVersionInfo = "version_info.json"
+
 // defaultNoticeGap is the fallback window used when the server does not
 // advertise a positive notice_gap. Keeps parity with the historical 24h
 // cadence that the retired `update.json` cache implicitly enforced.

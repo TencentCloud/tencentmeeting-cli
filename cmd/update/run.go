@@ -207,6 +207,10 @@ func (o *RunOptions) Run(cmd *cobra.Command, args []string) error {
 	// a sentinel delete failure must not fail an otherwise-successful
 	// update.
 	_ = notice.ResetNoticeGate(openId)
+	// Drop the cached version-info payload so the next runtime-notice
+	// decision is made against the post-upgrade state, not the stale
+	// pre-upgrade target. Best-effort.
+	_ = notice.ClearVersionInfoCache(openId)
 
 	// Skills install is best-effort: a failed skills refresh after a
 	// successful CLI update should not fail the whole operation — the
