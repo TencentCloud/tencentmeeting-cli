@@ -2,7 +2,9 @@ package notice
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
+	"time"
 
 	"tmeet/internal"
 	"tmeet/internal/config"
@@ -263,3 +265,182 @@ func TestBuildForFeedback_Unset_FallsBackToRegular(t *testing.T) {
 var _ = context.Background
 var _ = (*internal.Tmeet)(nil)
 var _ = (*config.UserConfig)(nil)
+
+// -----------------------------------------------------------------------------
+// buildWithOutcome — Gate 3 (version-info RPC cache) regression suite.
+//
+// These tests drive buildWithOutcome end-to-end by pre-seeding
+// version_info.json so the code path never reaches fetchFromAPI (which
+// would need a live rest-proxy). Each test documents which gate it
+// targets and the expected outcome.
+// -----------------------------------------------------------------------------
+
+// stubTmeetForBuilder constructs a minimal *Tmeet accepted by the Gate 1/2/3
+// precondition checks in buildWithOutcome.
+func stubTmeetForBuilder(openId, cliVersion string) *internal.Tmeet {
+	return &internal.Tmeet{
+		UserConfig: &config.UserConfig{OpenId: openId},
+		CLIVersion: cliVersion,
+	}
+}
+
+// Cache hit + current < target → emit info, mark the gap sentinel.
+// This is the "has update + first time this hour" happy path.
+func TestBuildWithOutcome_CacheHit_HasUpdate_EmitsAndMarks(t *testing.T) {
+	setupTestConfigDir(t)
+	openId := "user_a"
+	p := newCachedPayload()
+	p.NoticeGap = 7200
+	if err := saveVersionInfoCache(openId, p); err != nil {
+		t.Fatalf("seed cache: %v", err)
+	}
+
+	info, gap, mark := buildWithOutcome(context.Background(),
+		stubTmeetForBuilder(openId, "v1.0.19"))
+	if info == nil {
+		t.Fatalf("expected non-nil info on cache hit with newer target")
+	}
+	if !mark || gap != 7200 {
+		t.Fatalf("expected mark=true gap=7200, got mark=%v gap=%d", mark, gap)
+	}
+}
+
+// Cache hit + current >= target → stay silent (latest-version user).
+// This is the root issue the Gate 3 change was introduced to fix.
+func TestBuildWithOutcome_CacheHit_LatestVersion_Silent(t *testing.T) {
+	setupTestConfigDir(t)
+	openId := "user_a"
+	p := newCachedPayload() // target = v1.0.20
+	if err := saveVersionInfoCache(openId, p); err != nil {
+		t.Fatalf("seed cache: %v", err)
+	}
+
+	info, gap, mark := buildWithOutcome(context.Background(),
+		stubTmeetForBuilder(openId, "v1.0.20"))
+	if info != nil || mark || gap != 0 {
+		t.Fatalf("expected silent outcome, got info=%+v gap=%d mark=%v", info, gap, mark)
+	}
+}
+
+// Cache hit + blacklist → stay silent, do not re-fetch next time.
+func TestBuildWithOutcome_CacheHit_Blacklist_Silent(t *testing.T) {
+	setupTestConfigDir(t)
+	openId := "user_a"
+	p := newCachedPayload()
+	p.BlacklistHit = true
+	if err := saveVersionInfoCache(openId, p); err != nil {
+		t.Fatalf("seed cache: %v", err)
+	}
+
+	info, _, _ := buildWithOutcome(context.Background(),
+		stubTmeetForBuilder(openId, "v1.0.19"))
+	if info != nil {
+		t.Fatalf("expected silent on blacklist hit, got %+v", info)
+	}
+}
+
+// Gate 1 wins over Gate 3: a fresh last_notice sentinel short-circuits
+// before we even consult the version-info cache. This locks in that
+// notice_gap semantics remain unchanged.
+func TestBuildWithOutcome_Gate1FreshSentinel_WinsOverCache(t *testing.T) {
+	setupTestConfigDir(t)
+	openId := "user_a"
+	// Seed a payload that WOULD trigger an emit if Gate 3 were consulted.
+	_ = saveVersionInfoCache(openId, newCachedPayload())
+	markNotified(openId, 3600) // sentinel fresh → Gate 1 must suppress
+
+	info, _, _ := buildWithOutcome(context.Background(),
+		stubTmeetForBuilder(openId, "v1.0.19"))
+	if info != nil {
+		t.Fatalf("Gate 1 must short-circuit before Gate 3, got %+v", info)
+	}
+}
+
+// Gate 2 wins over Gate 3: never_remind on the regular path suppresses
+// the emit AND avoids the cache read effort as before. The cache may or
+// may not be touched here — we only assert the observable outcome.
+func TestBuildWithOutcome_Gate2NeverRemind_WinsOverCache(t *testing.T) {
+	setupTestConfigDir(t)
+	openId := "user_a"
+	if err := savePreference(openId, PreferenceNeverRemind); err != nil {
+		t.Fatalf("savePreference: %v", err)
+	}
+	_ = saveVersionInfoCache(openId, newCachedPayload())
+
+	info, _, _ := buildWithOutcome(context.Background(),
+		stubTmeetForBuilder(openId, "v1.0.19"))
+	if info != nil {
+		t.Fatalf("never_remind on regular path must suppress, got %+v", info)
+	}
+}
+
+// Cache miss + no rest-proxy wiring → fetch fails and we degrade to the
+// documented silent outcome. This is the "network unavailable" safety
+// net; in production fetchFromAPI would return an error and we must NOT
+// panic or emit a half-baked payload.
+func TestBuildWithOutcome_CacheMiss_FetchFails_Silent(t *testing.T) {
+	setupTestConfigDir(t)
+	openId := "user_a"
+	// No cache seeded, no HTTP server stood up — fetchFromAPI will fail
+	// because the real rest-proxy has nowhere to dial.
+	info, gap, mark := buildWithOutcome(context.Background(),
+		stubTmeetForBuilder(openId, "v1.0.19"))
+	if info != nil || mark || gap != 0 {
+		t.Fatalf("expected silent on fetch failure, got info=%+v gap=%d mark=%v",
+			info, gap, mark)
+	}
+	// Confirm no payload was persisted on a failed fetch.
+	if _, fresh := loadVersionInfoCache(openId); fresh {
+		t.Fatalf("failed fetch must not write cache")
+	}
+}
+
+// Cache expired after a short TTL → next buildWithOutcome treats it as
+// a miss (and will attempt a fetch, which fails here — same silent
+// outcome as the cold-miss case above). This locks in that TTL
+// semantics flow through end-to-end.
+func TestBuildWithOutcome_CacheExpired_TreatedAsMiss(t *testing.T) {
+	setupTestConfigDir(t)
+	openId := "user_a"
+	// Write directly via filecache with a 1s TTL so we don't wait an hour.
+	fc, err := newCache(openId)
+	if err != nil {
+		t.Fatalf("newCache: %v", err)
+	}
+	data, _ := json.Marshal(newCachedPayload())
+	if err := fc.Set(keyVersionInfo, data, time.Second); err != nil {
+		t.Fatalf("set: %v", err)
+	}
+	time.Sleep(1200 * time.Millisecond)
+
+	// Should now be stale → fallback to fetch → fetch fails → silent.
+	info, _, _ := buildWithOutcome(context.Background(),
+		stubTmeetForBuilder(openId, "v1.0.19"))
+	if info != nil {
+		t.Fatalf("expired cache must not be reused, got %+v", info)
+	}
+}
+
+// Feedback-never_remind exception path must also honour Gate 3: if the
+// payload is cached, the feedback prompt still emits (with markOnEmit=
+// false — the documented product rule) and does not re-fetch.
+func TestBuildWithOutcome_FeedbackNeverRemind_CacheHit_EmitsWithoutMark(t *testing.T) {
+	setupTestConfigDir(t)
+	openId := "user_a"
+	if err := savePreference(openId, PreferenceNeverRemind); err != nil {
+		t.Fatalf("savePreference: %v", err)
+	}
+	_ = saveVersionInfoCache(openId, newCachedPayload())
+
+	tm := stubTmeetForBuilder(openId, "v1.0.19")
+	tm.CmdPath = "tmeet " + feedbackCmdSuffix
+
+	info, gap, mark := buildWithOutcome(context.Background(), tm)
+	if info == nil {
+		t.Fatalf("expected feedback re-prompt, got nil")
+	}
+	if mark || gap != 0 {
+		t.Fatalf("feedback+never_remind must NOT consume gap budget, got gap=%d mark=%v",
+			gap, mark)
+	}
+}

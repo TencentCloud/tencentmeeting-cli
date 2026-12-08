@@ -7,7 +7,9 @@ import (
 	"strings"
 	"tmeet/internal"
 	"tmeet/internal/cmdutil"
+	"tmeet/internal/cmdutil/flagalias"
 	middleWare "tmeet/internal/cmdutil/middleware"
+	"tmeet/internal/cmdutil/readback"
 	"tmeet/internal/core/thttp"
 	"tmeet/internal/exception"
 	"tmeet/internal/output"
@@ -195,6 +197,8 @@ func newUpdateCmd(tmeet *internal.Tmeet) *cobra.Command {
 	cmd.Flags().BoolVar(&opts.AttachmentsClear, "attachment-clear", false,
 		"clear ALL attachments; mutually exclusive with --attachment-add / --attachment-remove")
 
+	flagalias.BindTimeRange(cmd)
+
 	// Set required parameters.
 	_ = cmd.MarkFlagRequired("meeting-id")
 
@@ -307,9 +311,24 @@ func (o *UpdateOptions) Run(cmd *cobra.Command, args []string) error {
 		"only_user_join_type": utils.MeetingJoinTypeConverter,
 	}
 
-	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data,
-		output.WithConvert(convertMap),
-		output.WithHints(o.Hints))
+	// Read-after-write: after a successful update, fetch the meeting so the
+	// agent sees the post-write state without a follow-up `meeting get`.
+	// On success `data` is the detail payload (converted like `meeting get`)
+	// plus a hint; on failure the original write response is printed as-is.
+	readback.Do(readback.Context(cmd), o.tmeet, rsp.TraceId, rsp.Message, rsp.Data, o.Hints(rsp.Data),
+		meetingReadBackReader(func() string { return o.MeetingID }),
+		func(r readback.Result) {
+			hints := r.Hints
+			if r.Ok {
+				output.FormatPrint(cmd, r.TraceID, r.Message, r.ReadData,
+					output.WithConvert(meetingDetailConvertMap()),
+					output.WithHints(func(string) []string { return hints }))
+				return
+			}
+			output.FormatPrint(cmd, r.TraceID, r.Message, r.WriteData,
+				output.WithConvert(convertMap),
+				output.WithHints(func(string) []string { return hints }))
+		})
 	return nil
 }
 

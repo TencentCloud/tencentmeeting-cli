@@ -862,7 +862,7 @@ func TestRecordTypeConverter(t *testing.T) {
 	}{
 		{name: "float64 cloud record", input: float64(0), want: "云录制"},
 		{name: "float64 upload record", input: float64(2), want: "上传录制"},
-		{name: "float64 transcript", input: float64(3), want: "文字转写"},
+		{name: "float64 transcript", input: float64(3), want: "文字逐字稿"},
 		{name: "float64 video record", input: float64(4), want: "视频录制"},
 		{name: "float64 audio record", input: float64(5), want: "音频录制"},
 		{name: "float64 unknown", input: float64(99), want: "Unknown"},

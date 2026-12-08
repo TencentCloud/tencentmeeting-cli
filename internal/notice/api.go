@@ -53,6 +53,13 @@ func ResetNoticeGate(openId string) error {
 	return clearLastNotice(openId)
 }
 
+// ClearVersionInfoCache drops the runtime-notice version-info payload
+// cache. Called by `tmeet update run` on success so the next runtime
+// notice decision is not made against the pre-upgrade target.
+func ClearVersionInfoCache(openId string) error {
+	return clearVersionInfoCache(openId)
+}
+
 // LoadPreference returns the user's locally saved preference for openId.
 // Never nil; an "unset" state is encoded as a Preference with empty Value.
 func LoadPreference(openId string) *Preference {

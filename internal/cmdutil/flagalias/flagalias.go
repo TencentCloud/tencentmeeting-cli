@@ -86,6 +86,40 @@ func Bind(cmd *cobra.Command, specs []Spec) {
 	installConflictCheck(cmd, aliasToCanonical)
 }
 
+// timeRangeSpecs is the canonical definition of the time-range aliases shared
+// by every command that exposes --start / --end. Callers must not mutate it;
+// TimeRangeSpecs hands back a copy.
+var timeRangeSpecs = []Spec{
+	{Canonical: "start", Aliases: []string{"start-time"}},
+	{Canonical: "end", Aliases: []string{"end-time"}},
+}
+
+// TimeRangeSpecs returns the shared alias specs for commands whose time-range
+// flags are spelled --start / --end: agents routinely guess --start-time /
+// --end-time, so both spellings are accepted.
+//
+// The result is an isolated copy, so callers can append their own specs
+// without affecting other commands.
+func TimeRangeSpecs() []Spec {
+	out := make([]Spec, len(timeRangeSpecs))
+	for i, spec := range timeRangeSpecs {
+		aliases := make([]string, len(spec.Aliases))
+		copy(aliases, spec.Aliases)
+		out[i] = Spec{Canonical: spec.Canonical, Aliases: aliases}
+	}
+	return out
+}
+
+// BindTimeRange installs the shared time-range aliases (--start-time /
+// --end-time) on cmd, plus any extra specs the caller wants to register.
+//
+// It exists so each command makes exactly one Bind call: calling Bind twice
+// on the same command would stack normalizers and conflict checks.
+func BindTimeRange(cmd *cobra.Command, extra ...Spec) {
+	specs := TimeRangeSpecs()
+	Bind(cmd, append(specs, extra...))
+}
+
 // installNormalizer rewrites alias names to their canonical names at parse
 // time. Any normalizer already installed on cmd.Flags() is composed first
 // so that its result feeds into alias resolution.

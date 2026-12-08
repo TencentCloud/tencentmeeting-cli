@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"tmeet/internal"
 	"tmeet/internal/cmdutil"
+	"tmeet/internal/cmdutil/flagalias"
 	middleWare "tmeet/internal/cmdutil/middleware"
 	"tmeet/internal/core/thttp"
 	"tmeet/internal/exception"
@@ -41,6 +42,8 @@ func newParticipantsExportCmd(tmeet *internal.Tmeet) *cobra.Command {
 	cmd.Flags().StringVar(&opts.StartTime, "start", "", "query start time (ISO 8601, e.g. 2026-05-22T14:00+08:00)")
 	cmd.Flags().StringVar(&opts.EndTime, "end", "", "query end time (ISO 8601, e.g. 2026-05-22T14:00+08:00)")
 	cmd.Flags().StringVar(&opts.FileType, "file-type", "xlsx", "export file format: xlsx (default) or json")
+
+	flagalias.BindTimeRange(cmd)
 
 	// mark required flags
 	_ = cmd.MarkFlagRequired("meeting-id")

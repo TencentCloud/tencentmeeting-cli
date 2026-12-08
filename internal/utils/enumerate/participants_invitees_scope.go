@@ -8,13 +8,13 @@ type ParticipantsInviteesScope int
 const (
 	ParticipantsInviteesScopeAttendedTranscript ParticipantsInviteesScope = 0 // 可查看参会期间的逐字稿
 	ParticipantsInviteesScopeFullTranscript     ParticipantsInviteesScope = 1 // 可查看整场会议的逐字稿
-	ParticipantsInviteesScopeFullReview         ParticipantsInviteesScope = 2 // 可查看整场会议回顾
+	ParticipantsInviteesScopeFullReview         ParticipantsInviteesScope = 2 // 可查看整场会议录制
 )
 
 var participantsInviteesScopeNames = map[ParticipantsInviteesScope]string{
 	ParticipantsInviteesScopeAttendedTranscript: "可查看参会期间的逐字稿",
 	ParticipantsInviteesScopeFullTranscript:     "可查看整场会议的逐字稿",
-	ParticipantsInviteesScopeFullReview:         "可查看整场会议回顾",
+	ParticipantsInviteesScopeFullReview:         "可查看整场会议录制",
 }
 
 // ParticipantsInviteesScopeName returns the participants-invitees scope name for

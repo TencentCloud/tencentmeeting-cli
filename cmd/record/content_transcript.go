@@ -124,11 +124,12 @@ func (o *ContentOptions) runTranscriptGet(cmd *cobra.Command) error {
 	}
 
 	convertMap := map[string]utils.FieldConverter{
-		"start_time": utils.HHMMSSConverter,
-		"end_time":   utils.HHMMSSConverter,
+		"minutes.paragraphs":                      utils.ParagraphFlattenConverter,
+		"minutes.audio_detect":                    utils.RecordAudioDetectConverter,
+		"minutes.no_permission_ranges.start_time": utils.HHMMSSConverter,
+		"minutes.no_permission_ranges.end_time":   utils.HHMMSSConverter,
 	}
 	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data,
-		output.WithCompact(middleWare.GetCompactFields(cmd.Context())),
 		output.WithConvert(convertMap))
 	return nil
 }
@@ -160,13 +161,12 @@ func (o *ContentOptions) runTranscriptListByUrl(cmd *cobra.Command) error {
 	}
 
 	convertMap := map[string]utils.FieldConverter{
-		"transcripts_type": utils.TranscriptTypeConverter,
-		"audio_detect":     utils.RecordAudioDetectConverter,
-		"start_time":       utils.HHMMSSConverter,
-		"end_time":         utils.HHMMSSConverter,
+		"list.minutes.paragraphs":                      utils.ParagraphFlattenConverter,
+		"list.minutes.audio_detect":                    utils.RecordAudioDetectConverter,
+		"list.minutes.no_permission_ranges.start_time": utils.HHMMSSConverter,
+		"list.minutes.no_permission_ranges.end_time":   utils.HHMMSSConverter,
 	}
 	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data,
-		output.WithCompact(middleWare.GetCompactFields(cmd.Context())),
 		output.WithConvert(convertMap))
 	return nil
 }

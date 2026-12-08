@@ -71,8 +71,8 @@ func newSearchCmd(tmeet *internal.Tmeet) *cobra.Command {
 	cmd.Flags().IntVar(&opts.PageSize, "page-size", 30, "page size, default 30, max 30")
 	cmd.Flags().StringVar(&opts.PageToken, "page-token", "", "page token for pagination")
 
-	flagalias.Bind(cmd, []flagalias.Spec{
-		{Canonical: "query", Aliases: []string{"keyword", "keywords", "text", "subject"}},
+	flagalias.BindTimeRange(cmd, flagalias.Spec{
+		Canonical: "query", Aliases: []string{"keyword", "keywords", "text", "subject"},
 	})
 
 	return cmd

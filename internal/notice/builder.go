@@ -122,9 +122,18 @@ func buildWithOutcome(ctx context.Context, tmeet *internal.Tmeet) (*UpdateInfo, 
 	// here, either we're outside the gap window (regular / feedback-
 	// unset / feedback-remind) or we're the feedback-never_remind
 	// exception — in all cases the server's answer is actionable.
-	payload, err := fetchFromAPI(ctx, tmeet)
-	if err != nil || payload == nil {
-		return nil, 0, false
+	//
+	// Gate 3: cache-first. Decouples RPC throttling from notice_gap so
+	// commands whose decision is "nothing to prompt" (already latest,
+	// blacklist) do not re-hit the API every invocation.
+	payload, fresh := loadVersionInfoCache(openId)
+	if !fresh || payload == nil {
+		fetched, err := fetchFromAPI(ctx, tmeet)
+		if err != nil || fetched == nil {
+			return nil, 0, false
+		}
+		_ = saveVersionInfoCache(openId, fetched)
+		payload = fetched
 	}
 
 	if feedback {

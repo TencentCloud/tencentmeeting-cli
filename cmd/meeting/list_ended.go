@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"tmeet/internal"
 	"tmeet/internal/cmdutil"
+	"tmeet/internal/cmdutil/flagalias"
 	middleWare "tmeet/internal/cmdutil/middleware"
 	"tmeet/internal/core/thttp"
 	"tmeet/internal/exception"
@@ -46,6 +47,8 @@ func newListEndedCmd(tmeet *internal.Tmeet) *cobra.Command {
 	cmd.Flags().IntVar(&opts.Page, "page", 0, "page number, starting from 1, (deprecated, use --page-token instead)")
 	cmd.Flags().IntVar(&opts.PageSize, "page-size", 30, "page size, default 30, max 30")
 	cmd.Flags().StringVar(&opts.PageToken, "page-token", "", "page token for pagination")
+
+	flagalias.BindTimeRange(cmd)
 
 	// mark deprecated
 	_ = cmd.Flags().MarkDeprecated("page", "use --page-token instead")

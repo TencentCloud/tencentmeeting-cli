@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"tmeet/internal"
 	"tmeet/internal/cmdutil"
+	"tmeet/internal/cmdutil/flagalias"
 	middleWare "tmeet/internal/cmdutil/middleware"
 	"tmeet/internal/core/thttp"
 	"tmeet/internal/exception"
@@ -44,6 +45,8 @@ func newListCmd(tmeet *internal.Tmeet) *cobra.Command {
 	cmd.Flags().IntVar(&opts.IsShowAllSubMeetings, "show-all-sub", 0, "show all sub-meetings: 0-no, 1-yes")
 	cmd.Flags().StringVar(&opts.PageToken, "page-token", "", "page token for pagination")
 	cmd.Flags().IntVar(&opts.PageSize, "page-size", 20, "page size for pagination, max 20, default 20")
+
+	flagalias.BindTimeRange(cmd)
 
 	return cmd
 }
