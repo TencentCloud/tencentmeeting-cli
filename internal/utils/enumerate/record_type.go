@@ -6,7 +6,7 @@ type RecordType int
 const (
 	RecordTypeCloud      RecordType = 0 // 云录制
 	RecordTypeUpload     RecordType = 2 // 上传录制
-	RecordTypeTranscript RecordType = 3 // 文字转写
+	RecordTypeTranscript RecordType = 3 // 文字逐字稿
 	RecordTypeVideo      RecordType = 4 // 视频录制
 	RecordTypeAudio      RecordType = 5 // 音频录制
 )
@@ -14,7 +14,7 @@ const (
 var recordTypeNames = map[RecordType]string{
 	RecordTypeCloud:      "云录制",
 	RecordTypeUpload:     "上传录制",
-	RecordTypeTranscript: "文字转写",
+	RecordTypeTranscript: "文字逐字稿",
 	RecordTypeVideo:      "视频录制",
 	RecordTypeAudio:      "音频录制",
 }

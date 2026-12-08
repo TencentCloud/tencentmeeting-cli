@@ -9,7 +9,7 @@ func TestParticipantsInviteesScopeName(t *testing.T) {
 	}{
 		{0, "可查看参会期间的逐字稿"},
 		{1, "可查看整场会议的逐字稿"},
-		{2, "可查看整场会议回顾"},
+		{2, "可查看整场会议录制"},
 	}
 
 	for _, tt := range tests {

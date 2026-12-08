@@ -28,7 +28,7 @@ var recordParticipantPermNames = map[RecordParticipantPerm]string{
 	RecordParticipantPermAttendedTranscript:       "可查看参会期间的逐字稿",
 	RecordParticipantPermFullTranscriptAndMinutes: "可查看整场会议的逐字稿和纪要",
 	RecordParticipantPermNeedExplicitShare:        "需指定分享或者链接分享",
-	RecordParticipantPermFullReview:               "可查看全部回顾内容",
+	RecordParticipantPermFullReview:               "可查看全部录制内容",
 	RecordParticipantPermMinutesOnly:              "可查看整场会议的纪要",
 }
 
