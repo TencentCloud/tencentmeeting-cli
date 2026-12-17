@@ -57,7 +57,7 @@ func (o *JobResultOptions) Run(cmd *cobra.Command, args []string) error {
 	convertMap := map[string]utils.FieldConverter{
 		"status": utils.ExportJobStatusConverter,
 	}
-	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data,
+	output.FormatPrint(cmd, rsp.Message, rsp.Data,
 		output.WithConvert(convertMap))
 	return nil
 }

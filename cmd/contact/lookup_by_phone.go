@@ -78,7 +78,7 @@ func (o *LookupByPhoneOptions) Run(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data,
+	output.FormatPrint(cmd, rsp.Message, rsp.Data,
 		output.WithCompact(middleWare.GetCompactFields(cmd.Context())))
 	return nil
 }

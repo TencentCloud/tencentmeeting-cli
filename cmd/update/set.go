@@ -79,6 +79,6 @@ func (o *SetOptions) Run(cmd *cobra.Command, args []string) error {
 		"preference": o.Preference,
 	}
 	data, _ := json.Marshal(resp)
-	output.FormatPrint(cmd, "", "success", string(data), output.WithoutUpdateNotice())
+	output.FormatPrint(cmd, "success", string(data), output.WithoutUpdateNotice())
 	return nil
 }

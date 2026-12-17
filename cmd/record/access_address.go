@@ -44,11 +44,16 @@ func (o *AccessOptions) runAddress(cmd *cobra.Command) error {
 	queryParams.Set("page_type", strconv.Itoa(cmdutil.PageTypeToken))
 	queryParams.Set("page_token", o.PageToken)
 
-	pageSize, err := cmdutil.ClampingPageSize(cmd, o.PageSize, cmdutil.PageSizeMaxRecords)
+	pageSize, pageSizeHint, err := cmdutil.ClampingPageSize(o.PageSize, cmdutil.PageSizeMaxRecords)
 	if err != nil {
 		return err
 	}
 	queryParams.Set("page_size", strconv.Itoa(pageSize))
+
+	var hints []string
+	if pageSizeHint != "" {
+		hints = append(hints, pageSizeHint)
+	}
 
 	req := &thttp.Request{
 		ApiURI:      "/v1/mcp/addresses",
@@ -58,7 +63,8 @@ func (o *AccessOptions) runAddress(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data,
-		output.WithCompact(middleWare.GetCompactFields(cmd.Context())))
+	output.FormatPrint(cmd, rsp.Message, rsp.Data,
+		output.WithCompact(middleWare.GetCompactFields(cmd.Context())),
+		output.WithHints(func(string) []string { return hints }))
 	return nil
 }

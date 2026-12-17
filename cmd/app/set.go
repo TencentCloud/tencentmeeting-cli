@@ -6,6 +6,7 @@ import (
 	"tmeet/internal"
 	"tmeet/internal/cmdutil"
 	middleWare "tmeet/internal/cmdutil/middleware"
+	"tmeet/internal/cmdutil/readback"
 	"tmeet/internal/core/thttp"
 	"tmeet/internal/exception"
 	"tmeet/internal/output"
@@ -100,6 +101,19 @@ func (o *SetOptions) Run(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data)
+	// Read-after-write: after a successful set, fetch the app info so the
+	// agent sees the post-write state without a follow-up `app get`.
+	// On success `data` is the detail payload plus a hint; on failure the
+	// original write response is printed as-is.
+	readback.Do(readback.Context(cmd), o.tmeet, rsp.Message, rsp.Data, nil,
+		fetchAppDetail, func(r readback.Result) {
+			if r.Ok {
+				output.FormatPrint(cmd, r.Message, r.ReadData,
+					output.WithHints(func(string) []string { return r.Hints }))
+				return
+			}
+			output.FormatPrint(cmd, r.Message, r.WriteData,
+				output.WithHints(func(string) []string { return r.Hints }))
+		})
 	return nil
 }

@@ -60,7 +60,7 @@ func (o *ContentOptions) runParagraphs(cmd *cobra.Command) error {
 		"end_time":     utils.HHMMSSConverter,
 		"audio_detect": utils.RecordAudioDetectConverter,
 	}
-	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data,
+	output.FormatPrint(cmd, rsp.Message, rsp.Data,
 		output.WithCompact(middleWare.GetCompactFields(cmd.Context())),
 		output.WithConvert(convertMap))
 	return nil

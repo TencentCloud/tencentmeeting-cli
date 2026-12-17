@@ -93,16 +93,21 @@ func (o *ContentOptions) runMinutesGet(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data,
+	output.FormatPrint(cmd, rsp.Message, rsp.Data,
 		output.WithCompact(middleWare.GetCompactFields(cmd.Context())))
 	return nil
 }
 
 // runMinutesListByUrl corresponds to legacy `smart-minutes-list` (list by share URL, POST).
 func (o *ContentOptions) runMinutesListByUrl(cmd *cobra.Command) error {
-	pageSize, err := cmdutil.ClampingPageSize(cmd, o.PageSize, 5)
+	pageSize, pageSizeHint, err := cmdutil.ClampingPageSize(o.PageSize, 5)
 	if err != nil {
 		return err
+	}
+
+	var hints []string
+	if pageSizeHint != "" {
+		hints = append(hints, pageSizeHint)
 	}
 
 	body := map[string]interface{}{
@@ -136,8 +141,9 @@ func (o *ContentOptions) runMinutesListByUrl(cmd *cobra.Command) error {
 		"industry":    utils.SmartMinutesIndustryConverter,
 		"llm":         utils.SmartMinutesLLMConverter,
 	}
-	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data,
+	output.FormatPrint(cmd, rsp.Message, rsp.Data,
 		output.WithCompact(middleWare.GetCompactFields(cmd.Context())),
-		output.WithConvert(convertMap))
+		output.WithConvert(convertMap),
+		output.WithHints(func(string) []string { return hints }))
 	return nil
 }

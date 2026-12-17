@@ -1,9 +1,11 @@
-package utils
+package record
 
 import (
 	"encoding/json"
 	"reflect"
 	"testing"
+
+	"tmeet/internal/utils"
 )
 
 func TestParagraphFlattenConverter(t *testing.T) {
@@ -46,29 +48,29 @@ func TestParagraphFlattenConverter(t *testing.T) {
 					]
 				}
 			]`,
-			// 12000 ms = 12 s → "00:12"; 28000 ms = 28 s → "00:28"
-			want: `[{"pid":"p1","speaker":"张三","start_time":"00:12","end_time":"00:28","text":"大家好,今天我们讨论Q4预算。"}]`,
+			// 12000 ms = 12 s → "00:00:12"; 28000 ms = 28 s → "00:00:28"
+			want: `[{"pid":"p1","speaker":"张三","start_time":"00:00:12","end_time":"00:00:28","text":"大家好,今天我们讨论Q4预算。"}]`,
 		},
 		{
 			name: "missing speaker and empty sentences keeps HH:MM:SS from zero",
 			input: `[
 				{"pid": "p2", "start_time": 60000, "end_time": 65000, "sentences": []}
 			]`,
-			want: `[{"pid":"p2","speaker":"","start_time":"01:00","end_time":"01:05","text":""}]`,
+			want: `[{"pid":"p2","speaker":"","start_time":"00:01:00","end_time":"00:01:05","text":""}]`,
 		},
 		{
 			name: "zero timings and missing fields emit stable defaults",
 			input: `[
 				{"pid": "p3", "speaker": {"user_id": "u"}, "sentences": [{"words": [{"text": "hi"}]}]}
 			]`,
-			want: `[{"pid":"p3","speaker":"","start_time":"00:00","end_time":"00:00","text":"hi"}]`,
+			want: `[{"pid":"p3","speaker":"","start_time":"00:00:00","end_time":"00:00:00","text":"hi"}]`,
 		},
 		{
 			name: "sentence missing words field is skipped silently",
 			input: `[
 				{"pid": "p4", "sentences": [{"sid": "s"}, {"words": [{"text": "ok"}]}]}
 			]`,
-			want: `[{"pid":"p4","speaker":"","start_time":"00:00","end_time":"00:00","text":"ok"}]`,
+			want: `[{"pid":"p4","speaker":"","start_time":"00:00:00","end_time":"00:00:00","text":"ok"}]`,
 		},
 		{
 			name: "cross-hour duration renders as HH:MM:SS",
@@ -179,10 +181,10 @@ func TestParagraphFlattenConverter_ViaConvertFields(t *testing.T) {
 		"more": false
 	}`)
 
-	fields := map[string]FieldConverter{
+	fields := map[string]utils.FieldConverter{
 		"minutes.paragraphs": ParagraphFlattenConverter,
 	}
-	out := ConvertFields(input, 10, fields)
+	out := utils.ConvertFields(input, 10, fields)
 
 	var decoded map[string]interface{}
 	if err := json.Unmarshal(out, &decoded); err != nil {
@@ -207,10 +209,10 @@ func TestParagraphFlattenConverter_ViaConvertFields(t *testing.T) {
 	if p["speaker"] != "张三" {
 		t.Errorf("speaker not flattened: %v", p["speaker"])
 	}
-	if p["start_time"] != "00:12" {
+	if p["start_time"] != "00:00:12" {
 		t.Errorf("start_time not HH:MM:SS formatted: %v", p["start_time"])
 	}
-	if p["end_time"] != "00:28" {
+	if p["end_time"] != "00:00:28" {
 		t.Errorf("end_time not HH:MM:SS formatted: %v", p["end_time"])
 	}
 	if p["text"] != "你好世界" {

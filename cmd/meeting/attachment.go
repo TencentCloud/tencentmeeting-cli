@@ -3,7 +3,6 @@ package meeting
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -79,7 +78,6 @@ type DownloadAddress struct {
 	FileSize      int64  `json:"file_size"`
 	DownloadURL   string `json:"download_url"`
 	URLExpireTime int64  `json:"url_expire_time"`
-	TraceId       string `json:"-"`
 }
 
 // ------------------------- validation helpers -------------------------
@@ -228,7 +226,9 @@ func UploadLocalAttachments(ctx context.Context, tmeet *internal.Tmeet,
 	for _, f := range files {
 		ref, err := uploadSingleAttachment(ctx, tmeet, f)
 		if err != nil {
-			return nil, fmt.Errorf("upload attachment %s failed: %w", f.name, err)
+			// Wrap with context but keep the underlying error reachable via %w, set
+			// so its code (client or server) survives into the envelope.
+			return nil, exception.UploadToCosError.With("upload attachment %s failed: %v", f.name, err)
 		}
 		refs = append(refs, ref)
 	}
@@ -355,10 +355,6 @@ func FetchDownloadAddress(ctx context.Context, tmeet *internal.Tmeet,
 	if out.DownloadURL == "" {
 		return nil, exception.InvalidArgsError.With("download-address response missing download_url")
 	}
-	// Surface the backend trace id to callers (e.g. attachment-download)
-	// so that the CLI's final JSON output can carry it the same way
-	// RequestProxy-based commands do via rsp.TraceId.
-	out.TraceId = rsp.TraceId
 	return out, nil
 }
 

@@ -244,7 +244,7 @@ func (o *RunOptions) Run(cmd *cobra.Command, args []string) error {
 		resp["skill_path"] = skillPath
 	}
 	data, _ := json.Marshal(resp)
-	output.FormatPrint(cmd, "", "success", string(data), output.WithoutUpdateNotice())
+	output.FormatPrint(cmd, "success", string(data), output.WithoutUpdateNotice())
 	log.Infof(cmd.Context(), "tmeet update run: %s -> %s installed via %s (source=%s, skill=%s, prefix=%q source=%s)",
 		o.tmeet.CLIVersion, payload.TargetVersion, npmPath, source, skillStatus, installPrefix, prefixSource)
 	return nil
@@ -314,6 +314,6 @@ func respondAlreadyLatest(cmd *cobra.Command, current, target string) error {
 		"target_version":  target,
 	}
 	data, _ := json.Marshal(resp)
-	output.FormatPrint(cmd, "", "success", string(data), output.WithoutUpdateNotice())
+	output.FormatPrint(cmd, "success", string(data), output.WithoutUpdateNotice())
 	return nil
 }

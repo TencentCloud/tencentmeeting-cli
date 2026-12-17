@@ -80,7 +80,7 @@ func (o *LogOptions) Run(cmd *cobra.Command, args []string) error {
 	}
 
 	if totalLines == 0 {
-		output.PrintInfof(cmd, "choose time range has no log")
+		output.FormatPrint(cmd, "choose time range has no log", "{}")
 		return nil
 	}
 
@@ -90,9 +90,11 @@ func (o *LogOptions) Run(cmd *cobra.Command, args []string) error {
 			tmeetLog.Errorf(o.tmeet.TCtx, "failed to upload log: %v", err)
 			return exception.UploadToCosError.With("failed to upload log, please try again 1 minute")
 		}
-		output.PrintInfof(cmd, "log uploaded, log id: %s", logId)
+		data, _ := json.Marshal(map[string]string{"log_id": logId})
+		output.FormatPrint(cmd, "log uploaded", string(data))
 	} else {
-		output.PrintInfof(cmd, "output log saved to: %s", zipPath)
+		data, _ := json.Marshal(map[string]string{"zip_path": zipPath})
+		output.FormatPrint(cmd, "output log saved", string(data))
 	}
 
 	return nil

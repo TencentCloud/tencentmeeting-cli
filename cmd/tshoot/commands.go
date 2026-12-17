@@ -58,8 +58,7 @@ func newCommandsCmd(tmeet *internal.Tmeet) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			// Pure local metadata: no traceId / message.
-			output.FormatPrint(cmd, "", "", string(b))
+			output.FormatPrint(cmd, "success", string(b))
 			return nil
 		},
 	}

@@ -21,8 +21,6 @@ type ParticipantsOptions struct {
 	tmeet        *internal.Tmeet
 	MeetingId    string // Meeting ID
 	SubMeetingId string // Sub-meeting ID for recurring meetings
-	Pos          int    // Query start position for paginated retrieval, deprecated use PageToken instead
-	Size         int    // Number of participants per page, max 100, deprecated use PageSize instead
 	StartTime    string // Query start time, ISO 8601, e.g. 2026-03-12T14:00+08:00
 	EndTime      string // Query end time, ISO 8601, e.g. 2026-03-12T14:00+08:00
 	PageToken    string // Page token
@@ -44,9 +42,6 @@ func newParticipantsCmd(tmeet *internal.Tmeet) *cobra.Command {
 
 	cmd.Flags().StringVar(&opts.MeetingId, "meeting-id", "", "meeting id (required)")
 	cmd.Flags().StringVar(&opts.SubMeetingId, "sub-meeting-id", "", "sub meeting id for recurring meeting")
-	cmd.Flags().IntVar(&opts.Pos, "pos", -1, "query start position, default 0, (deprecated, use --page-token instead)")
-	cmd.Flags().IntVar(&opts.Size, "size", 0,
-		"number of participants per page, max 100, (deprecated, use --page-size instead)")
 	cmd.Flags().StringVar(&opts.StartTime, "start", "", "query start time (ISO 8601, e.g. 2026-03-12T14:00+08:00)")
 	cmd.Flags().StringVar(&opts.EndTime, "end", "", "query end time (ISO 8601, e.g. 2026-03-12T14:00+08:00)")
 	cmd.Flags().StringVar(&opts.PageToken, "page-token", "", "page token for pagination")
@@ -56,9 +51,6 @@ func newParticipantsCmd(tmeet *internal.Tmeet) *cobra.Command {
 
 	// mark required flags
 	_ = cmd.MarkFlagRequired("meeting-id")
-	// mark deprecated flags
-	_ = cmd.Flags().MarkDeprecated("pos", "use --page-token instead")
-	_ = cmd.Flags().MarkDeprecated("size", "use --page-size instead")
 
 	return cmd
 }
@@ -68,19 +60,16 @@ func (o *ParticipantsOptions) Run(cmd *cobra.Command, args []string) error {
 	queryParams.Set("operator_id", o.tmeet.UserConfig.OpenId)
 	queryParams.Set("operator_id_type", "2") // OpenId
 
-	// pagination compatibility
-	pageValue, pageType := cmdutil.ChoosePosOrToken(o.Pos, o.PageToken)
-	queryParams.Set("page_type", strconv.Itoa(pageType))
-	if pageType == cmdutil.PageTypeOld {
-		queryParams.Set("pos", pageValue)
-		queryParams.Set("size", strconv.Itoa(o.Size))
-	} else {
-		queryParams.Set("page_token", pageValue)
-		pageSize, err := cmdutil.ClampingPageSize(cmd, o.PageSize, cmdutil.PageSizeMaxReports)
-		if err != nil {
-			return err
-		}
-		queryParams.Set("page_size", strconv.Itoa(pageSize))
+	queryParams.Set("page_type", strconv.Itoa(cmdutil.PageTypeToken))
+	queryParams.Set("page_token", o.PageToken)
+	var hints []string
+	pageSize, pageSizeHint, err := cmdutil.ClampingPageSize(o.PageSize, cmdutil.PageSizeMaxReports)
+	if err != nil {
+		return err
+	}
+	queryParams.Set("page_size", strconv.Itoa(pageSize))
+	if pageSizeHint != "" {
+		hints = append(hints, pageSizeHint)
 	}
 
 	if o.SubMeetingId != "" {
@@ -124,9 +113,10 @@ func (o *ParticipantsOptions) Run(cmd *cobra.Command, args []string) error {
 		"user_role":           utils.MeetingUserRoleConverter,
 	}
 
-	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data,
+	output.FormatPrint(cmd, rsp.Message, rsp.Data,
 		output.WithMetaFieldFilter(output.MetaKeyFilterField),
 		output.WithConvert(convertMap),
-		output.WithCompact(middleWare.GetCompactFields(cmd.Context())))
+		output.WithCompact(middleWare.GetCompactFields(cmd.Context())),
+		output.WithHints(func(string) []string { return hints }))
 	return nil
 }

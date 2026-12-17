@@ -46,6 +46,6 @@ func (o *GetOptions) Run(cmd *cobra.Command, args []string) error {
 	// WithoutUpdateNotice because the data payload IS the update
 	// preference — adding a wrapped `_notice.update` on top would
 	// duplicate it.
-	output.FormatPrint(cmd, "", "success", string(data), output.WithoutUpdateNotice())
+	output.FormatPrint(cmd, "success", string(data), output.WithoutUpdateNotice())
 	return nil
 }

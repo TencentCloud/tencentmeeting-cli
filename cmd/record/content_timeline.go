@@ -59,7 +59,7 @@ func (o *ContentOptions) runTimeline(cmd *cobra.Command) error {
 		"status":     utils.RecordingTimelineStatusConverter,
 		"start_time": utils.DurationSecondsConverter,
 	}
-	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data,
+	output.FormatPrint(cmd, rsp.Message, rsp.Data,
 		output.WithCompact(middleWare.GetCompactFields(cmd.Context())),
 		output.WithConvert(convertMap))
 	return nil

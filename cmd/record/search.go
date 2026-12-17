@@ -86,12 +86,17 @@ func (o *SearchOptions) Run(cmd *cobra.Command, args []string) error {
 	queryParams.Set("file_type", o.FileType)
 
 	// page handler
-	pageSize, err := cmdutil.ClampingPageSize(cmd, o.PageSize, cmdutil.PageSizeMaxRecords)
+	pageSize, pageSizeHint, err := cmdutil.ClampingPageSize(o.PageSize, cmdutil.PageSizeMaxRecords)
 	if err != nil {
 		return err
 	}
 	queryParams.Set("page_token", o.PageToken)
 	queryParams.Set("page_size", strconv.Itoa(pageSize))
+
+	var hints []string
+	if pageSizeHint != "" {
+		hints = append(hints, pageSizeHint)
+	}
 
 	// other params
 	if o.Query != "" {
@@ -146,9 +151,10 @@ func (o *SearchOptions) Run(cmd *cobra.Command, args []string) error {
 	convertMap := map[string]utils.FieldConverter{
 		"transcript_state": utils.RecordTranscriptStateConverter,
 	}
-	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data,
+	output.FormatPrint(cmd, rsp.Message, rsp.Data,
 		output.WithCompact(middleWare.GetCompactFields(cmd.Context())),
 		output.WithConvert(convertMap),
-		output.WithTotalCountLogic())
+		output.WithTotalCountLogic(),
+		output.WithHints(func(string) []string { return hints }))
 	return nil
 }

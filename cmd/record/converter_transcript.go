@@ -1,8 +1,10 @@
-package utils
+package record
 
 import (
 	"encoding/json"
 	"strings"
+
+	"tmeet/internal/utils"
 )
 
 // ParagraphFlattenConverter collapses the heavily-nested
@@ -17,7 +19,7 @@ import (
 //   - pid        : preserved as-is (used for continuation pagination)
 //   - speaker    : flattened to the plain user_name string; user_id and
 //     avatar_url are dropped
-//   - start_time : formatted in HH:MM:SS / MM:SS via DurationToHMS
+//   - start_time : formatted as fixed-width HH:MM:SS via utils.DurationToHMS
 //     (the upstream value is milliseconds)
 //   - end_time   : same treatment as start_time
 //   - text       : concatenation of every sentences[].words[].text in
@@ -35,7 +37,7 @@ import (
 // interface{} subtree and unmarshal it into rawTranscriptParagraph; any
 // shape surprise short-circuits to a pass-through so that a single bad
 // element never erases the rest of the transcript.
-var ParagraphFlattenConverter FieldConverter = func(value interface{}) interface{} {
+var ParagraphFlattenConverter utils.FieldConverter = func(value interface{}) interface{} {
 	// Guard against nil up front: json.Marshal(nil) succeeds and yields
 	// "null", which Unmarshal would then decode as a nil slice and we
 	// would end up emitting an empty `[]` in place of the original nil.
@@ -66,8 +68,8 @@ var ParagraphFlattenConverter FieldConverter = func(value interface{}) interface
 			Pid:           p.Pid,
 			Speaker:       p.Speaker.UserName,
 			SpeakerOpenId: p.Speaker.OpenId,
-			StartTime:     DurationToHMS(p.StartTime),
-			EndTime:       DurationToHMS(p.EndTime),
+			StartTime:     utils.DurationToHMS(p.StartTime),
+			EndTime:       utils.DurationToHMS(p.EndTime),
 			Text:          joinParagraphText(p.Sentences),
 		}
 	}
@@ -113,8 +115,8 @@ type slimTranscriptParagraph struct {
 	Pid           string `json:"pid"`
 	Speaker       string `json:"speaker"`
 	SpeakerOpenId string `json:"speaker_open_id,omitempty"`
-	StartTime     string `json:"start_time"` // HH:MM:SS / MM:SS
-	EndTime       string `json:"end_time"`   // HH:MM:SS / MM:SS
+	StartTime     string `json:"start_time"` // fixed-width HH:MM:SS
+	EndTime       string `json:"end_time"`   // fixed-width HH:MM:SS
 	Text          string `json:"text"`
 }
 

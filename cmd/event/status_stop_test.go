@@ -26,6 +26,7 @@ import (
 	"tmeet/internal/event/busctl"
 	"tmeet/internal/event/source"
 	"tmeet/internal/event/transport"
+	"tmeet/internal/exception"
 )
 
 // withCmdTestEnv mirrors internal/event/bus.withTempBusDir but adds a
@@ -138,36 +139,75 @@ func captureCmd(t *testing.T, fn func(cmd *cobra.Command) error) (*safeBuffer, *
 	return stdout, stderr, err
 }
 
-// captureExitCode runs fn, recovers an exitPanic emitted by the test
-// exitFunc stub (installed via SetExitFuncForTest), and returns the
-// requested exit code.  When fn returns normally without exit, code is
-// reported as 0.
-func captureExitCode(t *testing.T, fn func()) int {
-	t.Helper()
-	restore := SetExitFuncForTest()
-	defer restore()
+// exitCodeOrphan mirrors the exit code root assigns to an unhealthy bus
+// outcome. It lives here (not in production code) because nothing outside the
+// root dispatcher needs to know the number — commands just set it on the error
+// via WithExitCode.
+const exitCodeOrphan = 2
 
-	code := 0
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				ep, ok := r.(exitPanic)
-				if !ok {
-					panic(r) // unrelated panic
-				}
-				code = ep.Code
-			}
-		}()
-		fn()
-	}()
-	return code
+// runStopExpectingUnhealthy drives stop and asserts it reports an unhealthy
+// outcome: the returned error must be a *exception.TmeetError carrying the
+// structured payload and mapping to exit code 2. Returns that payload so the
+// caller can assert on state / pid / hints exactly as before.
+//
+// The command used to os.Exit(2) directly, which forced tests to intercept the
+// process exit; now the error itself carries the contract, so stdout stays
+// empty and the payload arrives via the error.
+func runStopExpectingUnhealthy(t *testing.T, force bool) stopOutput {
+	t.Helper()
+	cmd := &cobra.Command{}
+	stdout := newSafeBuffer()
+	cmd.SetOut(stdout)
+	cmd.SetErr(newSafeBuffer())
+
+	err := runStop(cmd, force, 1*time.Second)
+	if err == nil {
+		t.Fatalf("runStop: want unhealthy error, got nil (stdout=%q)", stdout.String())
+	}
+	if stdout.Len() != 0 {
+		t.Errorf("unhealthy outcome must not write stdout, got %q", stdout.String())
+	}
+	if got := exception.ExitCodeOf(err); got != exitCodeOrphan {
+		t.Errorf("exit code = %d, want %d", got, exitCodeOrphan)
+	}
+	data, ok := exception.DataOf(err).(stopOutput)
+	if !ok {
+		t.Fatalf("error must carry stopOutput as data, got %T", exception.DataOf(err))
+	}
+	return data
+}
+
+// envelope is the subset of output.formatOutput the tests need to unwrap:
+// the one-shot event commands emit the standard {ok, code, trace_id, data}
+// envelope, so every assertion has to walk through `data`.
+type envelope struct {
+	Ok    bool            `json:"ok"`
+	Code  int             `json:"code"`
+	Data  json.RawMessage `json:"data"`
+	Error string          `json:"-"`
+}
+
+// unwrapData decodes the envelope and returns its `data` payload.
+func unwrapData(t *testing.T, raw []byte) []byte {
+	t.Helper()
+	var env envelope
+	if err := json.Unmarshal(raw, &env); err != nil {
+		t.Fatalf("unmarshal envelope: %v\nraw=%q", err, raw)
+	}
+	if !env.Ok {
+		t.Fatalf("envelope reports ok=false (code=%d): %s", env.Code, raw)
+	}
+	if len(env.Data) == 0 {
+		t.Fatalf("envelope carries no data: %s", raw)
+	}
+	return env.Data
 }
 
 // parseStatusOutput is a small JSON helper.
 func parseStatusOutput(t *testing.T, raw []byte) statusOutput {
 	t.Helper()
 	var out statusOutput
-	if err := json.Unmarshal(raw, &out); err != nil {
+	if err := json.Unmarshal(unwrapData(t, raw), &out); err != nil {
 		t.Fatalf("unmarshal status output: %v\nraw=%q", err, raw)
 	}
 	return out
@@ -176,7 +216,7 @@ func parseStatusOutput(t *testing.T, raw []byte) statusOutput {
 func parseStopOutput(t *testing.T, raw []byte) stopOutput {
 	t.Helper()
 	var out stopOutput
-	if err := json.Unmarshal(raw, &out); err != nil {
+	if err := json.Unmarshal(unwrapData(t, raw), &out); err != nil {
 		t.Fatalf("unmarshal stop output: %v\nraw=%q", err, raw)
 	}
 	return out
@@ -397,22 +437,10 @@ func TestStop_OrphanWithoutForce_RefusesAndExitsTwo(t *testing.T) {
 		t.Fatalf("WriteBusMeta: %v", err)
 	}
 
-	// Pre-create the stdout buffer + cobra cmd outside captureExitCode so
-	// the buffer survives even if exitFunc panics mid-write.  exitFunc
-	// fires AFTER output.EventPrint has flushed JSON to cmd.OutOrStdout,
-	// so stdoutBuf will already hold the result by the time we recover.
-	stdoutBuf := newSafeBuffer()
-	cmd := &cobra.Command{}
-	cmd.SetOut(stdoutBuf)
-	cmd.SetErr(newSafeBuffer())
-
-	code := captureExitCode(t, func() {
-		_ = runStop(cmd, false /*force*/, 1*time.Second)
-	})
-	if code != exitCodeOrphan {
-		t.Errorf("exit code = %d, want %d", code, exitCodeOrphan)
-	}
-	r := firstStopResult(t, parseStopOutput(t, stdoutBuf.Bytes()))
+	// The unhealthy outcome arrives via the returned error, not via a panic.
+	// stdout stays empty: the failure envelope goes to stderr at the root level.
+	unhealthy := runStopExpectingUnhealthy(t, false /*force*/)
+	r := firstStopResult(t, unhealthy)
 	if r.State != stopStateRefused {
 		t.Errorf("state = %q, want %q", r.State, stopStateRefused)
 	}
@@ -471,18 +499,8 @@ func TestStop_StaleOwnerWithoutForce_RefusesAndExitsTwo(t *testing.T) {
 	}
 	config.ResetCache()
 
-	stdoutBuf := newSafeBuffer()
-	cmd := &cobra.Command{}
-	cmd.SetOut(stdoutBuf)
-	cmd.SetErr(newSafeBuffer())
-
-	code := captureExitCode(t, func() {
-		_ = runStop(cmd, false, 1*time.Second)
-	})
-	if code != exitCodeOrphan {
-		t.Errorf("exit code = %d, want %d", code, exitCodeOrphan)
-	}
-	r := firstStopResult(t, parseStopOutput(t, stdoutBuf.Bytes()))
+	unhealthy := runStopExpectingUnhealthy(t, false)
+	r := firstStopResult(t, unhealthy)
 	if r.State != stopStateRefused {
 		t.Errorf("state = %q, want %q (out=%+v)", r.State, stopStateRefused, r)
 	}
@@ -515,21 +533,11 @@ func TestStop_RunningWithConsumer_RefusesWithoutForce(t *testing.T) {
 	t.Cleanup(cancelConsume)
 	waitForReadyMarker(t, stderr)
 
-	// Now drive stop without --force.  Pre-create the buffer so the JSON
-	// survives the panic-based exit capture.
-	stdoutBuf := newSafeBuffer()
-	cmd := &cobra.Command{}
-	cmd.SetOut(stdoutBuf)
-	cmd.SetErr(newSafeBuffer())
+	// Now drive stop without --force.  The unhealthy outcome comes back as an
+	// error carrying the structured payload; stdout must stay empty.
+	unhealthy := runStopExpectingUnhealthy(t, false /*force*/)
 
-	code := captureExitCode(t, func() {
-		_ = runStop(cmd, false /*force*/, 1*time.Second)
-	})
-	if code != exitCodeOrphan {
-		t.Errorf("exit code = %d, want %d", code, exitCodeOrphan)
-	}
-
-	r := firstStopResult(t, parseStopOutput(t, stdoutBuf.Bytes()))
+	r := firstStopResult(t, unhealthy)
 	if r.State != stopStateRefused {
 		t.Errorf("state = %q, want %q (r=%+v)", r.State, stopStateRefused, r)
 	}

@@ -51,7 +51,7 @@ func (o *AccessOptions) runSharing(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data,
+	output.FormatPrint(cmd, rsp.Message, rsp.Data,
 		output.WithCompact(middleWare.GetCompactFields(cmd.Context())),
 		output.WithFnFilterFunc(sharingFilterFields),
 		output.WithConvert(map[string]utils.FieldConverter{

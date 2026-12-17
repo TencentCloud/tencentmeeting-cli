@@ -59,6 +59,6 @@ func (o *CheckOptions) Run(cmd *cobra.Command, args []string) error {
 	// in the degenerate case of a missing cached payload (shouldn't
 	// occur here — we just fetched it a few lines above).
 	data, _ := json.Marshal(info)
-	output.FormatPrint(cmd, "", "success", string(data), output.WithoutUpdateNotice())
+	output.FormatPrint(cmd, "success", string(data), output.WithoutUpdateNotice())
 	return nil
 }

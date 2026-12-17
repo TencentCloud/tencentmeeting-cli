@@ -39,7 +39,7 @@ func newSearchCmd(tmeet *internal.Tmeet) *cobra.Command {
 	opts := &SearchOptions{tmeet: tmeet}
 	cmd := &cobra.Command{
 		Use:   "search",
-		Short: "search meetings by keyword, meeting code, time range or status",
+		Short: "search meetings by keyword, meeting code, time range",
 		RunE: middleWare.Chain(
 			opts.Run,
 			middleWare.WithApiCmd(cmdutil.StaticApiCmd(cmdutil.ApiCmdMeetingSearch)),
@@ -77,12 +77,17 @@ func (o *SearchOptions) Run(cmd *cobra.Command, args []string) error {
 	queryParams.Set("operator_id_type", "2") // OpenId
 
 	// page handler
-	pageSize, err := cmdutil.ClampingPageSize(cmd, o.PageSize, cmdutil.PageSizeMaxMeetings)
+	pageSize, pageSizeHint, err := cmdutil.ClampingPageSize(o.PageSize, cmdutil.PageSizeMaxMeetings)
 	if err != nil {
 		return err
 	}
 	queryParams.Set("page_token", o.PageToken)
 	queryParams.Set("page_size", strconv.Itoa(pageSize))
+
+	var hints []string
+	if pageSizeHint != "" {
+		hints = append(hints, pageSizeHint)
+	}
 
 	// other params
 	if o.Query != "" {
@@ -132,18 +137,24 @@ func (o *SearchOptions) Run(cmd *cobra.Command, args []string) error {
 	rsp.Data = string(enrichMeetingsWithMinutes(cmd.Context(), o.tmeet, []byte(rsp.Data), "meetings", true))
 
 	convertMap := map[string]utils.FieldConverter{
-		"meetings.meeting_type":    utils.MeetingTypeConverter,
-		"meetings.status":          utils.MeetingStatusInSearchConverter,
-		"media_start_time":         utils.TimestampConverter,       // recording start time
-		"duration":                 utils.DurationSecondsConverter, // recording duration (seconds -> HH:MM:SS)
-		"meetings.records.subject": utils.Base64DecodeConverter,    // recording subject (base64 -> plain text)
+		"meetings.meeting_type":                        utils.MeetingTypeConverter,
+		"meetings.status":                              utils.MeetingStatusInSearchConverter,
+		"meetings.meeting_status":                      utils.MeetingStatusConverter,
+		"media_start_time":                             utils.TimestampConverter,
+		"duration":                                     utils.DurationSecondsConverter,
+		"meetings.records.subject":                     utils.Base64DecodeConverter,
 		"meetings.description.attachments.expire_time": utils.TimestampConverter,
 		"meetings.description.attachments.upload_time": utils.TimestampConverter,
 		"meetings.description.attachments.type":        utils.MeetingAttachmentTypeConverter,
 	}
-	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data,
+	statusRewrite := map[string]utils.ObjectRewriter{
+		"meetings": MeetingsRewriter,
+	}
+	output.FormatPrint(cmd, rsp.Message, rsp.Data,
 		output.WithCompact(compactFieldsWithAllEnrichments(cmd.Context())),
 		output.WithConvert(convertMap),
-		output.WithTotalCountLogic())
+		output.WithRewrite(statusRewrite),
+		output.WithTotalCountLogic(),
+		output.WithHints(func(string) []string { return hints }))
 	return nil
 }

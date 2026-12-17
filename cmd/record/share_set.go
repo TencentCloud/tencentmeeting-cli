@@ -152,7 +152,7 @@ func registerShareSetFlags(cmd *cobra.Command, opts *ShareSetOptions) {
 
 	cmd.Flags().StringVar(&opts.MeetingRecordID, "meeting-record-id", "", "meeting record id (required)")
 
-	// sharing config flags (aligned with record-SetRecordPermissionConfigMcp)
+	// sharing config flags
 	cmd.Flags().BoolVar(&opts.SwitchState, "switch-state", false,
 		"sharing master switch; pass --switch-state=false to disable sharing (must not combine with --permission-point-id)")
 	cmd.Flags().IntVar(&opts.PermissionPointID, "permission-point-id", 0,
@@ -246,7 +246,7 @@ func (o *ShareSetOptions) runParticipantPermission(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data,
+	output.FormatPrint(cmd, rsp.Message, rsp.Data,
 		output.WithCompact(middleWare.GetCompactFields(cmd.Context())))
 	return nil
 }
@@ -256,7 +256,6 @@ type commitResult struct {
 	Op      string `json:"op"`
 	OK      bool   `json:"ok"`
 	Message string `json:"message,omitempty"`
-	TraceId string `json:"trace_id,omitempty"`
 	Data    string `json:"data,omitempty"`
 	Err     string `json:"error,omitempty"`
 }
@@ -278,7 +277,8 @@ func (o *ShareSetOptions) runSharing(cmd *cobra.Command) error {
 	}
 
 	if len(results) == 0 {
-		return fmt.Errorf("nothing to commit: provide at least one of sharing-config flags, --add-members or --remove-members")
+		return exception.InvalidArgsError.With("nothing to commit: provide at least one of sharing-config flags, " +
+			"--add-members or --remove-members")
 	}
 
 	summary := map[string]interface{}{
@@ -298,28 +298,41 @@ func (o *ShareSetOptions) runSharing(cmd *cobra.Command) error {
 		b = []byte("{}")
 	}
 
-	// Use the trace id of the first failed result (or first result) as the
-	// top-level trace id for reference.
-	traceID := ""
+	// The top-level trace id now comes from ctx (see output.FormatPrint), so the
+	// per-sub-operation trace ids only live inside summary["results"].
+	//
+	// Partial success is a SUCCESS: the command reports ok=true and surfaces the
+	// failing sub-operations through hints, because the caller can act on the
+	// parts that did land. Only when every sub-operation failed is the command
+	// itself considered failed.
+	var hints []string
+	for _, r := range results {
+		if r.OK {
+			continue
+		}
+		detail := r.Err
+		if detail == "" {
+			detail = r.Message
+		}
+		hints = append(hints, fmt.Sprintf("%s failed: %s", r.Op, detail))
+	}
+
+	opts := []output.Option{output.WithCompact(middleWare.GetCompactFields(cmd.Context()))}
+	if len(hints) > 0 {
+		opts = append(opts, output.WithHints(func(string) []string { return hints }))
+	}
+
+	if failed == len(results) {
+		// Everything failed: no partial result worth reporting to stdout.
+		return exception.RestBusinessError.With("%s", strings.Join(hints, "; "))
+	}
+
 	message := "success"
 	if failed > 0 {
-		message = fmt.Sprintf("%d of %d sub-operation(s) failed", failed, len(results))
-		for _, r := range results {
-			if !r.OK {
-				traceID = r.TraceId
-				break
-			}
-		}
-	} else if len(results) > 0 {
-		traceID = results[0].TraceId
+		message = fmt.Sprintf("partial success: %d of %d sub-operation(s) failed", failed, len(results))
 	}
 
-	output.FormatPrint(cmd, traceID, message, string(b),
-		output.WithCompact(middleWare.GetCompactFields(cmd.Context())))
-
-	if failed > 0 {
-		return fmt.Errorf("%s", message)
-	}
+	output.FormatPrint(cmd, message, string(b), opts...)
 	return nil
 }
 
@@ -445,7 +458,6 @@ func (o *ShareSetOptions) doSub(cmd *cobra.Command, op, apiCmd, method string, r
 		Op:      op,
 		OK:      true,
 		Message: rsp.Message,
-		TraceId: rsp.TraceId,
 		Data:    strings.TrimSpace(rsp.Data),
 	}
 }

@@ -26,6 +26,8 @@ func NewBaseCmd(tmeet *internal.Tmeet) *cobra.Command {
 		newListCmd(tmeet),
 		// List ended meetings
 		newListEndedCmd(tmeet),
+		// Add an existing meeting to my meeting list
+		newListAddCmd(tmeet),
 		// Search meetings
 		newSearchCmd(tmeet),
 		// List meeting invitees

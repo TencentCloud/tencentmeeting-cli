@@ -17,9 +17,10 @@ import (
 // GetOptions holds the options for getting meeting details.
 type GetOptions struct {
 	tmeet        *internal.Tmeet
-	MeetingID    string // Meeting ID, higher priority than meeting code
+	MeetingID    string // Meeting ID, highest priority
 	MeetingCode  string // Meeting code
 	SubMeetingID string // optional, sub meeting ID of a recurring meeting instance
+	MeetingLink  string // Meeting link
 }
 
 // newGetCmd gets meeting details.
@@ -39,16 +40,23 @@ func newGetCmd(tmeet *internal.Tmeet) *cobra.Command {
 					When:   cmdutil.WhenStringFlagSet("meeting-code"),
 					ApiCmd: cmdutil.ApiCmdMeetingGetByCode,
 				},
+				cmdutil.FlagCase{
+					When:   cmdutil.WhenStringFlagSet("meeting-link"),
+					ApiCmd: cmdutil.ApiCmdMeetingGetByShortUrl,
+				},
 			)),
 		),
 	}
 
 	// 填充参数
-	cmd.Flags().StringVar(&opts.MeetingID, "meeting-id", "", "meeting ID, higher priority than `meeting_code`")
+	cmd.Flags().StringVar(&opts.MeetingID, "meeting-id", "", "meeting ID, highest priority among the three lookup flags")
 	cmd.Flags().StringVar(&opts.MeetingCode, "meeting-code", "", "meeting code")
-	cmd.Flags().StringVar(&opts.SubMeetingID, "sub-meeting-id", "", "sub meeting ID of a recurring meeting instance")
+	cmd.Flags().StringVar(&opts.MeetingLink, "meeting-link", "", "meeting link")
+	cmd.Flags().StringVar(&opts.SubMeetingID, "sub-meeting-id", "",
+		"sub meeting ID of a recurring meeting instance, not supported with --meeting-link")
 
-	cmd.MarkFlagsOneRequired("meeting-id", "meeting-code")
+	cmd.MarkFlagsOneRequired("meeting-id", "meeting-code", "meeting-link")
+	cmd.MarkFlagsMutuallyExclusive("meeting-link", "sub-meeting-id")
 
 	return cmd
 }
@@ -63,17 +71,28 @@ func (o *GetOptions) Run(cmd *cobra.Command, args []string) error {
 		queryParams.Set("instanceid", "1") // PC, fixed value
 		queryParams.Set("operator_id", o.tmeet.UserConfig.OpenId)
 		queryParams.Set("operator_id_type", "2") // OpenId
+		if o.SubMeetingID != "" {
+			queryParams.Set("sub_meeting_id", o.SubMeetingID)
+		}
 	} else if o.MeetingCode != "" {
 		apiURI = "/v1/meetings"
 		pathParams = nil
 		queryParams.Set("userid", o.tmeet.UserConfig.OpenId)
 		queryParams.Set("instanceid", "1") // PC, fixed value
 		queryParams.Set("meeting_code", cmdutil.FormatMeetingCode(o.MeetingCode))
+		if o.SubMeetingID != "" {
+			queryParams.Set("sub_meeting_id", o.SubMeetingID)
+		}
+	} else if o.MeetingLink != "" {
+		apiURI = "/v1/meetings/query/meeting-by-short-url"
+		pathParams = nil
+		queryParams.Set("meeting_short_url", o.MeetingLink)
+		queryParams.Set("userid", o.tmeet.UserConfig.OpenId)
+		queryParams.Set("instanceid", "1") // PC, fixed value
+		queryParams.Set("operator_id", o.tmeet.UserConfig.OpenId)
+		queryParams.Set("operator_id_type", "2") // OpenId
 	} else {
-		return exception.InvalidArgsError.With("--meeting-id or --meeting-code is empty")
-	}
-	if o.SubMeetingID != "" {
-		queryParams.Set("sub_meeting_id", o.SubMeetingID)
+		return exception.InvalidArgsError.With("--meeting-id, --meeting-code or --meeting-link is empty")
 	}
 
 	req := &thttp.Request{
@@ -100,7 +119,7 @@ func (o *GetOptions) Run(cmd *cobra.Command, args []string) error {
 		rsp.Data = string(enrichMeetingsWithMinutes(cmd.Context(), o.tmeet, []byte(rsp.Data), "meeting_info_list", false))
 	}
 
-	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data,
+	output.FormatPrint(cmd, rsp.Message, rsp.Data,
 		output.WithConvert(meetingDetailConvertMap()),
 		output.WithHints(func(s string) []string {
 			return hints
@@ -124,6 +143,7 @@ func meetingDetailConvertMap() map[string]utils.FieldConverter {
 		"meeting_type":                      utils.MeetingTypeConverter,
 		"recurring_type":                    utils.MeetingRecurringTypeConverter,
 		"time_zone":                         utils.Base64DecodeConverter,
+		"creator_nickname":                  utils.Base64DecodeConverter, // creator nickname (base64 -> plain text)
 		"until_date":                        utils.TimestampConverter,
 		"until_type":                        utils.MeetingRecurringUntilTypeConverter,
 		"media_start_time":                  utils.TimestampConverter,       // recording start time

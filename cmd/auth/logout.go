@@ -40,6 +40,6 @@ func (o *LogoutOptions) Run(cmd *cobra.Command, args []string) error {
 		log.Errorf(cmd.Context(), "Logout failed: %v", err)
 		return exception.LogoutFailedError
 	}
-	output.PrintInfof(cmd, "Logout success, welcome to use it again.")
+	output.FormatPrint(cmd, "Logout success, welcome to use it again.", "{}")
 	return nil
 }
