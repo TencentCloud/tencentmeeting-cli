@@ -368,22 +368,22 @@ func TestHHMMSSConverter(t *testing.T) {
 		{
 			name:  "float64 zero milliseconds",
 			input: float64(0),
-			want:  "00:00",
+			want:  "00:00:00",
 		},
 		{
 			name:  "float64 less than one minute (45s)",
 			input: float64(45000),
-			want:  "00:45",
+			want:  "00:00:45",
 		},
 		{
 			name:  "float64 exactly one minute",
 			input: float64(60000),
-			want:  "01:00",
+			want:  "00:01:00",
 		},
 		{
 			name:  "float64 less than one hour (59m59s)",
 			input: float64(3599000),
-			want:  "59:59",
+			want:  "00:59:59",
 		},
 		{
 			name:  "float64 exactly one hour",
@@ -396,14 +396,19 @@ func TestHHMMSSConverter(t *testing.T) {
 			want:  "01:01:01",
 		},
 		{
+			name:  "float64 negative milliseconds clamp to zero",
+			input: float64(-1000),
+			want:  "00:00:00",
+		},
+		{
 			name:  "string zero milliseconds",
 			input: "0",
-			want:  "00:00",
+			want:  "00:00:00",
 		},
 		{
 			name:  "string less than one minute (30s)",
 			input: "30000",
-			want:  "00:30",
+			want:  "00:00:30",
 		},
 		{
 			name:  "string 超过一小时（2小时2分2秒）",
@@ -451,12 +456,12 @@ func TestDurationSecondsConverter(t *testing.T) {
 		{
 			name:  "string seconds less than one hour (5m)",
 			input: "300",
-			want:  "05:00",
+			want:  "00:05:00",
 		},
 		{
 			name:  "string zero seconds",
 			input: "0",
-			want:  "00:00",
+			want:  "00:00:00",
 		},
 		{
 			name:  "float64 seconds exactly one hour",
@@ -466,7 +471,12 @@ func TestDurationSecondsConverter(t *testing.T) {
 		{
 			name:  "float64 seconds less than one minute",
 			input: float64(45),
-			want:  "00:45",
+			want:  "00:00:45",
+		},
+		{
+			name:  "float64 negative seconds clamp to zero",
+			input: float64(-300),
+			want:  "00:00:00",
 		},
 		{
 			name:  "非数字字符串原样返回",

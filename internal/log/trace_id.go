@@ -1,6 +1,7 @@
 package log
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -10,6 +11,22 @@ import (
 
 // CtxTraceIDKey is the key for trace ID in context.
 const CtxTraceIDKey = "traceID"
+
+// TraceID returns the trace id carried by ctx, or "" when ctx is nil or
+// carries no (string) trace id.
+//
+// The request already ships this id to the backend (see the trace-id header set
+// by the proxies), so both sides share one trace. Reading it from ctx removes
+// the need to plumb the server-echoed trace id through every call site.
+func TraceID(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	if id, ok := ctx.Value(CtxTraceIDKey).(string); ok {
+		return id
+	}
+	return ""
+}
 
 // GenerateTraceID generates a 32-character trace ID.
 // Format: 8-bit timestamp(hex) + 4-bit pid(hex) + 20-bit random(hex)

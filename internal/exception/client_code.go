@@ -1,6 +1,8 @@
 package exception
 
 const (
+	// ClientCodeOk ok
+	ClientCodeOk = 0
 
 	// ClientCodeInvalidArgs invalid args error
 	ClientCodeInvalidArgs = 1000
@@ -18,6 +20,8 @@ const (
 	ClientCodeUserIdentityExpired = 1006
 	// ClientCodeLogoutFailed logout failed error
 	ClientCodeLogoutFailed = 1007
+	// ClientCodeUnknown unknown error; fallback for errors carrying no code
+	ClientCodeUnknown = 1008
 
 	// ClientCodeNetwork network error
 	ClientCodeNetwork = 2000
@@ -51,6 +55,9 @@ const (
 	ClientCodeEventBus = 4001
 	// ClientCodeEventBusNotRunning event bus not running error
 	ClientCodeEventBusNotRunning = 4002
+	// ClientCodeEventBusUnhealthy event bus unhealthy (orphan / stale_owner /
+	// refused / errored): the command ran fine, the bus state needs attention
+	ClientCodeEventBusUnhealthy = 4003
 
 	// ClientCodeUpdateLock update lock acquire/prepare error
 	ClientCodeUpdateLock = 6000

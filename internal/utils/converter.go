@@ -162,8 +162,9 @@ func TimestampConverter(value interface{}) interface{} {
 var InstanceIdConverter = intEnumConverter(func(n int) string { return enumerate.InstanceTypeName(n) })
 
 // HHMMSSConverter converts float64 or string **millisecond** duration values
-// to HH:MM:SS / MM:SS format. Use DurationSecondsConverter when the upstream
-// value is expressed in seconds.
+// to a fixed-width HH:MM:SS string (e.g. "00:05:00" for five minutes, never a
+// bare "05:00" that could be misread as an hour). Use DurationSecondsConverter
+// when the upstream value is expressed in seconds.
 var HHMMSSConverter FieldConverter = func(value interface{}) interface{} {
 	switch ts := value.(type) {
 	case float64:
@@ -178,8 +179,9 @@ var HHMMSSConverter FieldConverter = func(value interface{}) interface{} {
 }
 
 // DurationSecondsConverter converts float64 or string **second** duration
-// values to HH:MM:SS / MM:SS format. It is the seconds-based counterpart of
-// HHMMSSConverter (which expects milliseconds).
+// values to a fixed-width HH:MM:SS string (e.g. "00:05:00" for five minutes).
+// It is the seconds-based counterpart of HHMMSSConverter (which expects
+// milliseconds).
 var DurationSecondsConverter FieldConverter = func(value interface{}) interface{} {
 	switch ts := value.(type) {
 	case float64:

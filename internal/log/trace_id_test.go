@@ -1,6 +1,7 @@
 package log
 
 import (
+	"context"
 	"encoding/hex"
 	"fmt"
 	"os"
@@ -9,6 +10,25 @@ import (
 	"testing"
 	"time"
 )
+
+// TestTraceID checks the ctx accessor, including the nil/absent cases.
+func TestTraceID(t *testing.T) {
+	if got := TraceID(nil); got != "" {
+		t.Errorf("nil ctx: want empty, got %q", got)
+	}
+	if got := TraceID(context.Background()); got != "" {
+		t.Errorf("ctx without trace: want empty, got %q", got)
+	}
+	ctx := context.WithValue(context.Background(), CtxTraceIDKey, "abc123")
+	if got := TraceID(ctx); got != "abc123" {
+		t.Errorf("want abc123, got %q", got)
+	}
+	// A non-string value must degrade to empty rather than panic.
+	bad := context.WithValue(context.Background(), CtxTraceIDKey, 42)
+	if got := TraceID(bad); got != "" {
+		t.Errorf("non-string trace: want empty, got %q", got)
+	}
+}
 
 // TestGenerateTraceID_Length verifies the trace ID is exactly 32 characters.
 func TestGenerateTraceID_Length(t *testing.T) {

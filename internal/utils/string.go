@@ -28,3 +28,13 @@ func CharacterWidthLimit(flag, str string, limit int) error {
 	}
 	return nil
 }
+
+// NonEmptyString returns v as a string and reports whether it is usable:
+// any non-string value, including nil, and the empty string yield ("", false).
+func NonEmptyString(v interface{}) (string, bool) {
+	s, ok := v.(string)
+	if !ok || s == "" {
+		return "", false
+	}
+	return s, true
+}
