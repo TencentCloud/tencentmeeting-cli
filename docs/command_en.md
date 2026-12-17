@@ -4,6 +4,34 @@
 
 ---
 
+## Response envelope
+
+Except for the `event consume` and `auth login` / `auth status`, every command
+uses the same structure for both success and failure:
+
+```json
+{"ok":true,"code":0,"trace_id":"<32-hex>","message":"success","data":{...}}
+```
+
+| Field | Meaning |
+|-------|---------|
+| `ok` | `true` on success, `false` on failure; `code` is `0` if and only if `ok` is `true` |
+| `code` | Failure code: a client code (`1000` invalid args, `1004` not logged in, `1008` unknown error, ...) or a server business code (e.g. `101009003`) |
+| `trace_id` | Trace id for this invocation, identical to the `trace-id` request header |
+| `message` | Human-readable outcome; safe to show to the user on failure |
+| `data` | Business payload; absent on a server business failure |
+| `hints` | Extra notes; on partial success, the failing sub-operations are listed here |
+
+**Streams**: a success envelope goes to stdout; a failure envelope goes to
+stderr with an empty stdout and a non-zero exit code. A server business failure
+passes the backend's `error_info.new_error_code` through verbatim, with no
+client-side remapping.
+
+`--compact` only trims `data` in the success envelope; a failure envelope always
+keeps its `message`.
+
+---
+
 ### auth — Authorization Management
 
 #### `auth login`
@@ -135,17 +163,19 @@ tmeet meeting create \
 
 #### `meeting get` — Get Meeting Details
 
-Use either `--meeting-id` or `--meeting-code` (one required); `--meeting-id` takes priority.
+Use exactly one of `--meeting-id`, `--meeting-code` or `--meeting-link`; priority is `--meeting-id` > `--meeting-code` > `--meeting-link`.
 
 ```bash
 tmeet meeting get --meeting-id <meeting-id>
 tmeet meeting get --meeting-code <meeting-code>
+tmeet meeting get --meeting-link <meeting-link>
 ```
 
 | Parameter | Type | Required | Description |
 |-----------|------|:--------:|-------------|
-| `--meeting-id` | string | one of two | Meeting ID (higher priority than meeting code) |
-| `--meeting-code` | string | one of two | Meeting code |
+| `--meeting-id` | string | one of three | Meeting ID (highest priority among the three) |
+| `--meeting-code` | string | one of three | Meeting code |
+| `--meeting-link` | string | one of three | Meeting link (short URL); **cannot be combined with `--sub-meeting-id`** |
 | `--sub-meeting-id` | string | — | Sub-meeting ID of a recurring meeting instance; limits enrichment (records / minutes) to that occurrence. If the given ID is not found in this meeting, the request transparently falls back to a full-meeting query and a hint is returned. |
 
 **Examples:**
@@ -153,6 +183,7 @@ tmeet meeting get --meeting-code <meeting-code>
 ```bash
 tmeet meeting get --meeting-id "6953553464429888300"
 tmeet meeting get --meeting-code "931945029"
+tmeet meeting get --meeting-link "https://meeting.tencent.com/dm/xxxxxxxx"
 
 # Recurring meeting: limit to a specific sub-meeting instance
 tmeet meeting get \
@@ -345,7 +376,6 @@ tmeet meeting list-ended [options]
 | `--end` | string | — | — | Query end time, ISO 8601, e.g. `2026-03-12T15:00+08:00` |
 | `--page-token` | string | — | — | Pagination cursor; take `next_page_token` from the previous response; omit on first request |
 | `--page-size` | int | — | `30` | Page size, default 30, max 30 |
-| `--page` | int | — | — | ⚠️ **Deprecated**: page number (starting from 1); use `--page-token` instead |
 
 **Examples:**
 
@@ -360,6 +390,35 @@ tmeet meeting list-ended \
   --start "2026-04-01T00:00+08:00" \
   --end "2026-04-30T23:59+08:00" \
   --page-token "<next_page_token>" --page-size 30
+```
+
+---
+
+#### `meeting list-add` — Add a Meeting to My Meeting List
+
+Adds an **existing** meeting to the current user's meeting list (i.e. collects it). Use it when the meeting already exists but is not in your own meeting list; it never creates a meeting and never changes any of the meeting's settings.
+
+```bash
+tmeet meeting list-add --meeting-code <meeting-code> [--password <password>]
+tmeet meeting list-add --meeting-link <meeting-link> [--password <password>]
+```
+
+| Parameter | Type | Required | Description |
+|-----------|------|:--------:|-------------|
+| `--meeting-code` | string | one of two | Meeting code; **mutually exclusive with `--meeting-link`** |
+| `--meeting-link` | string | one of two | Meeting link (short URL); **mutually exclusive with `--meeting-code`** |
+| `--password` | string | — | Meeting password; required when the meeting is password-protected |
+
+**Examples:**
+
+```bash
+# Add by meeting code
+tmeet meeting list-add --meeting-code "931945029"
+
+# Add by meeting link, passing the password when the meeting has one
+tmeet meeting list-add \
+  --meeting-link "https://meeting.tencent.com/dm/xxxxxxxx" \
+  --password "123456"
 ```
 
 ---
@@ -418,7 +477,6 @@ tmeet meeting invitees-list --meeting-id <meeting-id> [options]
 | `--meeting-id` | string | ✅ | — | Meeting ID |
 | `--page-token` | string | — | — | Pagination cursor; take `next_page_token` from the previous response; omit on first request |
 | `--page-size` | int | — | `30` | Page size, default 30, max 30 |
-| `--pos` | int | — | — | ⚠️ **Deprecated**: starting position; use `--page-token` instead |
 
 **Examples:**
 
@@ -677,8 +735,6 @@ tmeet record content --action timeline --record-file-id "file_abc123" --lang zh
 
 `record access` queries recording access-related information via `--action`: `address` (download URL) / `sharing` (sharing config) / `members` (authorized member list) / `settings` (smart recording config) / `participant-permission` (viewing permission of participants and invitees).
 
-> **Entry mapping**: `record access` queries the access info of recordings (i.e., the recording files under the "Recap" entry in the Tencent Meeting client/app); commands and fields consistently use `record`/recording, which is the same concept as the app's "Recap".
-
 ```bash
 tmeet record access --action <address|sharing|members|settings|participant-permission> [options]
 ```
@@ -730,10 +786,10 @@ tmeet record access --action participant-permission --meeting-record-id "record_
 
 `--action` selects one of two **independent** operations; flags from the two groups must not be mixed, otherwise the command errors:
 
-| `--action` | Description | Backend API |
-|------|------|------|
-| `sharing` (default) | Commit sharing config changes and authorized member add/remove; one call may combine three sub-operations | `SetRecordPermissionConfigMcp` / `BatchAddGrantUsers` / `BatchRemoveGrantUsers` |
-| `participant-permission` | Set the viewing permission of meeting participants and invitees | `SetParticipantPermissionMcp` |
+| `--action` | Description |
+|------|------|
+| `sharing` (default) | Commit sharing config changes and authorized member add/remove; one call may combine three sub-operations |
+| `participant-permission` | Set the viewing permission of meeting participants and invitees |
 
 `--action` defaults to `sharing`, so existing invocations without `--action` behave unchanged. For `sharing`, a single invocation can combine the following three types of operations; at least one type must be provided or the command errors: sharing config change (any sharing config flag), batch add members (`--add-members`), batch remove members (`--remove-members`).
 
@@ -992,8 +1048,6 @@ tmeet report participants --meeting-id <meeting-id> [options]
 | `--end` | string | — | —       | Query end time, ISO 8601, e.g. `2026-03-12T14:00+08:00`                                     |
 | `--page-token` | string | — | —       | Pagination cursor; take `next_page_token` from the previous response; omit on first request |
 | `--page-size` | int | — | `100`   | Page size, default 100, max 100                                                             |
-| `--pos` | int | — | —       | ⚠️ **Deprecated**: starting position; use `--page-token` instead                            |
-| `--size` | int | — | —       | ⚠️ **Deprecated**: items per page; use `--page-size` instead                                |
 
 **Examples:**
 
@@ -1023,7 +1077,6 @@ tmeet report waiting-room-log --meeting-id <meeting-id> [options]
 | `--meeting-id` | string | ✅ | —       | Meeting ID                                                                                  |
 | `--page-token` | string | — | —       | Pagination cursor; take `next_page_token` from the previous response; omit on first request |
 | `--page-size` | int | — | `100`   | Page size, default 100, max 100                                                             |
-| `--page` | int | — | —       | ⚠️ **Deprecated**: page number; use `--page-token` instead                                  |
 
 **Examples:**
 
@@ -1505,6 +1558,8 @@ Subscribe to Tencent Meeting real-time events (e.g. `meeting.started`, `meeting.
 
 Events are emitted as NDJSON (one JSON object per line) to **stdout**; control-plane diagnostics such as handshake progress, source state changes and drop warnings go to **stderr**. The stream is designed to be piped directly into an Agent or shell script.
 
+> **Response envelope**: the one-shot commands `event list` / `schema` / `status` / `stop` emit the same `{ok, code, trace_id, message, data}` envelope as the rest of the CLI (the original payload sits under `data`; `event list`'s `data` is an array) and never carry `_notice`. Only `event consume` is exempt, because it is a long-running NDJSON stream.
+
 **General conventions:**
 
 - **stdout / stderr split**: business events go only to stdout (NDJSON); all diagnostics / state / warnings go only to stderr.
@@ -1525,7 +1580,8 @@ Events are emitted as NDJSON (one JSON object per line) to **stdout**; control-p
 - **Exit codes**:
   - `0` — normal exit (reached `--max-events` / `--timeout` / received SIGINT/SIGTERM / bus initiated shutdown).
   - `1` — fatal error (Hello rejected, unknown EventKey, IO error, subscribe failure, etc.).
-  - `2` — only `event status --fail-on-orphan` and `event stop` use this when in `refused` / `errored` state, so health-check scripts can branch on it.
+  - `2` — only `event status --fail-on-orphan` and `event stop` use this when in `refused` / `errored` state, so health-check scripts can branch on it. The response goes to **stderr** as a failure envelope (`ok:false`), but the structured `data` is preserved in full (`buses[]` for `status`, `results[]` for `stop`) and stdout stays empty.
+  - `3` — the process crashed (panic caught by the safety net), keeping crashes distinguishable from business outcomes.
 
 > `event _bus` is a hidden subcommand (auto-forked by `event consume`); manual invocation is not recommended.
 
@@ -1533,7 +1589,7 @@ Events are emitted as NDJSON (one JSON object per line) to **stdout**; control-p
 
 #### `event list` — List available EventKeys
 
-Lists every EventKey baked into the current CLI build, as a JSON array sorted by `(domain, key)`.
+Lists every EventKey baked into the current CLI build; the envelope's `data` is a JSON array sorted by `(domain, key)`.
 
 > This command reads the local built-in registry; it **does not require login** and makes no remote calls.
 
