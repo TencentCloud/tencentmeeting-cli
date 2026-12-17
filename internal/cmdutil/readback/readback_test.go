@@ -14,8 +14,7 @@ func okReader(data string) Reader {
 
 func TestDo_Success_ReplacesDataAndAppendsHint(t *testing.T) {
 	var got Result
-	Do(context.Background(), nil, "w-trace", "ok", `{"write":true}`, []string{"write-hint"},
-		okReader(`{"read":true}`),
+	Do(context.Background(), nil, "ok", `{"write":true}`, []string{"write-hint"}, okReader(`{"read":true}`),
 		func(r Result) { got = r })
 
 	if !got.Ok {
@@ -27,8 +26,8 @@ func TestDo_Success_ReplacesDataAndAppendsHint(t *testing.T) {
 	if got.WriteData != `{"write":true}` {
 		t.Errorf("WriteData = %q, want write payload preserved", got.WriteData)
 	}
-	if got.TraceID != "w-trace" || got.Message != "ok" {
-		t.Errorf("trace/message must come from write call, got %q/%q", got.TraceID, got.Message)
+	if got.Message != "ok" {
+		t.Errorf("message must come from write call, got %q", got.Message)
 	}
 	if len(got.Hints) != 2 || got.Hints[0] != "write-hint" || got.Hints[1] != HintText {
 		t.Errorf("Hints = %v, want [write-hint, HintText]", got.Hints)
@@ -37,9 +36,8 @@ func TestDo_Success_ReplacesDataAndAppendsHint(t *testing.T) {
 
 func TestDo_Failure_KeepsWriteResponseAndHints(t *testing.T) {
 	var got Result
-	Do(context.Background(), nil, "w-trace", "ok", `{"write":true}`, []string{"write-hint"},
-		func(context.Context, *internal.Tmeet) (string, error) { return "", errors.New("boom") },
-		func(r Result) { got = r })
+	Do(context.Background(), nil, "ok", `{"write":true}`, []string{"write-hint"},
+		func(context.Context, *internal.Tmeet) (string, error) { return "", errors.New("boom") }, func(r Result) { got = r })
 
 	if got.Ok {
 		t.Fatalf("expected Ok=false on reader error")
@@ -57,7 +55,7 @@ func TestDo_Failure_KeepsWriteResponseAndHints(t *testing.T) {
 
 func TestDo_EmptyReadData_IsFailure(t *testing.T) {
 	var got Result
-	Do(context.Background(), nil, "w", "ok", `{"write":true}`, nil, okReader(""),
+	Do(context.Background(), nil, "ok", `{"write":true}`, nil, okReader(""),
 		func(r Result) { got = r })
 
 	if got.Ok {
@@ -72,9 +70,8 @@ func TestDo_Disabled_SkipsReader(t *testing.T) {
 	called := false
 	var got Result
 	ctx := WithEnabled(context.Background(), false)
-	Do(ctx, nil, "w", "ok", `{"write":true}`, nil,
-		func(context.Context, *internal.Tmeet) (string, error) { called = true; return `{"read":true}`, nil },
-		func(r Result) { got = r })
+	Do(ctx, nil, "ok", `{"write":true}`, nil,
+		func(context.Context, *internal.Tmeet) (string, error) { called = true; return `{"read":true}`, nil }, func(r Result) { got = r })
 
 	if called {
 		t.Fatalf("reader must not be called when disabled")

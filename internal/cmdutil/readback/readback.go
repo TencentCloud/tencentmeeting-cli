@@ -66,9 +66,6 @@ type Reader func(ctx context.Context, tmeet *internal.Tmeet) (string, error)
 // Result carries the inputs and outcome of a read-back so the caller's
 // renderer can decide what to print.
 type Result struct {
-	// TraceID and Message always come from the write call; read-back never
-	// changes them.
-	TraceID string
 	Message string
 
 	// WriteData is the write response data, untouched (no Option applied).
@@ -109,7 +106,7 @@ type Result struct {
 func Do(
 	ctx context.Context,
 	tmeet *internal.Tmeet,
-	traceID, message, writeData string,
+	message, writeData string,
 	writeHints []string,
 	reader Reader,
 	render func(Result),
@@ -120,7 +117,6 @@ func Do(
 	}
 
 	res := Result{
-		TraceID:   traceID,
 		Message:   message,
 		WriteData: writeData,
 		Hints:     writeHints,
@@ -175,7 +171,7 @@ func DoByKey(
 			return read(ctx, tmeet, k)
 		}
 	}
-	Do(ctx, tmeet, traceID, message, writeData, writeHints, reader, render)
+	Do(ctx, tmeet, message, writeData, writeHints, reader, render)
 }
 
 // appendHints returns base plus extra, reusing base's backing array only when
