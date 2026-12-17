@@ -2,6 +2,49 @@
 
 All notable changes to tmeet will be documented in this file, following the [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) convention.
 
+## [v1.1.5] - 2026-12-17
+
+### Added
+
+- **New `meeting list-add` subcommand**: adds an already-existing meeting to the current user's meeting list ("collect"). `--meeting-code` and `--meeting-link` are mutually exclusive and one is required; `--password` is required when the meeting is password-protected. The CLI first resolves the real `meeting_id` from the meeting code or short link and then calls the collect endpoint — it never creates a meeting or changes any meeting setting.
+- **New `--meeting-link` on `meeting get`**: looks up meeting details by short link. It is one of three mutually exclusive lookup flags (`--meeting-id` > `--meeting-code` > `--meeting-link`); `--meeting-link` cannot be combined with `--sub-meeting-id`, which remains supported on the id and code paths.
+- **Unified response envelope (`ok` / `code`)**: every success response now carries `ok: true` and `code: 0`; every failure is rendered by `FormatError` as an `{ok:false, code, message, data?}` envelope on stderr with a non-zero exit code and empty stdout. Server business failures pass the backend `error_info.new_error_code` through verbatim, while client-side errors use client codes (`1000` invalid args, `1004` not logged in, `1008` unknown error, ...). `data` is emitted as raw JSON, preserving top-level arrays / scalars and int64 precision.
+- **Parse-time validation for the global `--format` flag**: only `json` (default, compact) and `json-pretty` (indented) are accepted; any other value is rejected at flag-parsing time as `1000`. New `cmdutil.EnumVar` registers flags with allow-list validation.
+- **Environment-based AI agent detection** (`internal/common/agentdetect`): when `TMEET_AGENT` / `TMEET_MODEL` are unset, the Agent / Model reported to the server is inferred from tool-specific environment markers (60+ slugs such as `claude-code`, `codex`, `cursor`, `codebuddy`, ...), falling back to `agent.json`. Precedence is env vars > auto-detection > `agent.json`, applied per field.
+- **One-shot `event` commands now use the unified envelope**: `event list` / `schema` / `status` / `stop` emit the standard envelope (the original payload sits under `data`; `event list`'s `data` is the array), and the `event list` pointer moves into `hints` instead of stderr. The whole family omits `_notice.update`; `event consume` stays the NDJSON streaming exception.
+- **Read-after-write extended**: `record settings-set` fetches the smart-recording config right after a successful write (converted like `record access --action settings`); `app set` fetches the app info (same as `app get`); `meeting cancel` fetches the meeting detail (status becomes cancelled). All three fall back to the original write response untouched if the read-back fails.
+- **Object-level field rewriting (`WithRewrite` / `utils.RewriteFields`)**: the output pipeline gains an object-level rewrite step between value conversion and trimming to merge or drop fields on an object; first consumer is `meeting search`.
+
+### Changed
+
+- **Meeting status field unified**: `meeting search` results carrying both `meeting_status` (`MEETING_STATE_*`) and `status` (search-specific enum) are collapsed into a single `status` field — the converted `meeting_status` is written to `status` when non-empty and the `meeting_status` field is dropped, aligning the semantics with `meeting get` / `list` / `list-ended`.
+- **Pagination unified to token-based**: all paginated commands send only `page_type=1` with `--page-token` / `--page-size`; the legacy pagination compatibility branches are removed.
+- **Page-size clamping surfaced via structured `hints`**: clamping no longer prints an error line directly; the response `hints` now carries `page-size clamped to N (valid range: 1~N)` (meeting list/list-ended/search/invitees-list, minutes get/search, record access address, record content minutes/transcript, report participants/waiting-room-log, ...).
+- **Flag parse errors normalized to invalid-args code `1000`**: unknown long/short flags, missing values, type mismatches and other pflag errors are mapped to `1000` (keeping the original message prefix); the unknown-flag "Did you mean this?" suggestion is now a single line (`unknown flag: --foo Did you mean this? --bar --baz`); errors that already carry a code are passed through untouched.
+- **Durations formatted as fixed-width `HH:MM:SS`**: `HHMMSSConverter` / `DurationSecondsConverter` (transcript timestamps, recording durations, ...) no longer render `MM:SS` for values under one hour — they always emit `HH:MM:SS` (e.g. `00:05:00`, growing past 99 hours naturally); negative values clamp to `00:00:00`.
+- **Creator nickname Base64 decoding**: `creator_nickname` returned by `meeting get`, `meeting list`, `meeting list-ended` and `meeting search` is now Base64-decoded.
+- **Partial-success semantics for `record share-set`**: when only some sub-operations fail, the command succeeds (`ok:true`, `message` is `partial success: X of Y sub-operation(s) failed`) and lists each failed sub-operation in `hints`; only when every sub-operation fails does it return a business error. The top-level `trace_id` now comes from context, and per-sub-operation `trace_id` fields are no longer emitted.
+- **Trace ID unified end-to-end**: `FormatPrint` no longer takes a trace_id argument and reads the CLI-generated trace id from context; both REST and CGI requests propagate the `trace-id` header; the server-echoed `X-TC-Trace` is no longer used and `trace_id` fields in sub-operation results are removed.
+- **REST retry scope tightened**: only network errors are retried. Any non-200 response is returned as a structured `ServerBusinessError` (server `new_error_code` + message) without retry, and token expiry is not retried either, so write operations are never silently replayed.
+- **Crash handling**: the panic-recovery exit code changes from `2` to `3` (`2` is reserved for the event unhealthy state), and stderr now receives the unified failure envelope (`ok:false`, `code` = panic code, with `trace_id`) instead of plain-text `Error: tmeet crashed`.
+- **Unhealthy state of `event status --fail-on-orphan` / `event stop`**: exit code `2` now emits a failure envelope on stderr (`ok:false`, `code:4003`, exit code `2`) with the structured `data` intact (`buses[]` / `results[]`) and empty stdout, instead of a success JSON on stdout plus a hard `os.Exit`.
+- **`tshoot log` moved onto the envelope**: when no logs exist it returns `message` "choose time range has no log" and `data: {}`; a successful upload returns `data: {"log_id": ...}`; local save returns `data: {"zip_path": ...}` (previously plain-text output). `auth logout` success output is now an envelope (`data: {}`) as well.
+- **Event schema fix**: the `smart.minutes` event payload's required fields drop `job_id` / `result` and become `operate_time` / `recording_files` / `meeting_info`.
+- **Record transcript converter moved**: `converter_transcript.go` and its tests move from `internal/utils` into `cmd/record` (internal refactor).
+- **SKILL bumped to 1.1.5 and docs synced**: a new `meeting list-add` reference doc and confirmation entry are added; meeting identifier rules are documented (9–12 digits = meeting code, 13+ digits = meeting ID); the response envelope becomes `{ok, code, trace_id, message, data}` with success judged by `ok` alone; `--format json-pretty` is disallowed for agents (only when the user explicitly asks); the schedule-query scene is rewritten (pick `meeting list` vs `meeting list-ended` by how the window relates to today); the `event consume` reference is simplified and record share / log command docs are synced; `docs/command.md` / `docs/command_en.md` and `README.md` / `README_EN.md` document the envelope, exit codes, `meeting list-add` and `--meeting-link`.
+
+### Fixed
+
+- **`meeting create --until-date` format error**: previously only printed the error and returned success (exit code 0); it now returns the invalid-args error `1000`.
+- **Argument validation errors now carry a code**: `record settings-set` (neither `--subtitle-switch` nor `--enable-ai-switch` given) and `record share-set` (nothing to commit) return `InvalidArgsError` with `1000` instead of a bare `fmt.Errorf`.
+- **Attachment upload errors keep their code**: a failed upload now returns `UploadToCosError` with the file name context, so the underlying error code is no longer lost.
+- **`event list` / `event status` no longer write stderr on non-error paths**: hints are consolidated into the envelope's `hints`.
+
+### Removed
+
+- **Deprecated legacy pagination flags removed**: `meeting invitees-list --pos`, `meeting list-ended --page`, `report participants --pos` / `--size` and `report waiting-room-log --page` are no longer accepted; use `--page-token` / `--page-size` instead (same change as "Pagination unified to token-based" above).
+- **`output.EventPrint` / `EventOption` raw-JSON channel removed**: one-shot event commands go through the `FormatPrint` envelope.
+
 ## [v1.1.4] - 2026-12-08
 
 ### Added
