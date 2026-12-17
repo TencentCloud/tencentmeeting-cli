@@ -135,6 +135,25 @@ tmeet meeting get --meeting-id "6953553464429888300" --format json-pretty
 tmeet record search --meeting-id "6953553464429888300" --compact
 ```
 
+### Response Envelope
+
+Success and failure use the same structure; to determine the result, check only `ok` and `code`:
+
+```json
+{"ok":true,"code":0,"trace_id":"<32-digit hex>","message":"success","data":{...}}
+```
+
+| Field | Description |
+|-------|-------------|
+| `ok` | `true` for success, `false` for failure |
+| `code` | `0` indicates success; on failure it is a client error code (e.g. `1000` invalid argument, `1004` not logged in, `1008` unknown error) or a server business code (e.g. `101009003`) |
+| `trace_id` | The trace ID of this call, matching the request header `trace-id`, for server-side log troubleshooting |
+| `message` | Human-readable description of the result |
+| `data` | Business data; may be absent on failure |
+| `hints` | Additional hints, e.g. listing each failed sub-operation when partially successful |
+
+A failure envelope is written to **stderr** with a non-zero exit code and an empty stdout; a success envelope is written to stdout. The `auth login`, `auth status`, and `event` subcommand families do not use this envelope.
+
 ---
 
 ## Pagination
@@ -203,6 +222,7 @@ tmeet [--format json|json-pretty] [--compact] [-V]
 │   ├── get            # Get meeting details
 │   ├── list           # List ongoing or upcoming meetings
 │   ├── list-ended     # List ended meetings
+│   ├── list-add       # Add an existing meeting to my meeting list
 │   ├── search         # Search meetings by keyword/code/time range
 │   ├── invitees-list    # List meeting invitees
 │   ├── invitees-add     # Add meeting invitees

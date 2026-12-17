@@ -2,10 +2,12 @@ package output
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
-
+	"tmeet/internal/exception"
+	"tmeet/internal/log"
 	"tmeet/internal/notice"
 
 	"github.com/spf13/cobra"
@@ -31,7 +33,24 @@ func marshalNoEscape(v interface{}, indent bool) ([]byte, error) {
 	return bytes.TrimRight(buf.Bytes(), "\n"), nil
 }
 
+// marshalByFormat renders v according to the output format configured on cmd's
+// root command: "json-pretty" produces indented JSON, anything else
+// (including "json" and unknown values) produces compact JSON.
+//
+// The marshal error is ignored on purpose: v is always a locally built envelope
+// of plain values, so the only realistic failure is unreachable. Callers keep
+// the previous `b, _ :=` behaviour.
+func marshalByFormat(cmd *cobra.Command, v interface{}) []byte {
+	b, _ := marshalNoEscape(v, GetFormat(cmd) == "json-pretty")
+	return b
+}
+
 // formatOutput defines the output format.
+//
+// Both the success and the failure path render this exact struct, so that an
+// Agent consuming the CLI only needs ONE parser and ONE success check (ok).
+// ok and code are deliberately NOT omitempty: code == 0 always means ok == true,
+// and a failed response always carries a non-zero code.
 type formatOutput struct {
 	// Notice carries top-level side-channel notifications appended by the
 	// CLI itself (not by the backend). Currently only "update" is populated;
@@ -39,6 +58,8 @@ type formatOutput struct {
 	// without a breaking Schema change. Absent via omitempty.
 	Notice map[string]interface{} `json:"_notice,omitempty"`
 
+	Ok      bool        `json:"ok"`
+	Code    int         `json:"code"`
 	TraceId string      `json:"trace_id,omitempty"`
 	Message string      `json:"message,omitempty"`
 	Data    interface{} `json:"data,omitempty"`
@@ -80,28 +101,42 @@ func PrintErrorf(cmd *cobra.Command, format string, args ...interface{}) {
 	_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "Error:", msg)
 }
 
-// FormatPrint prints data in the specified format.
-func FormatPrint(cmd *cobra.Command, traceId, message, data string, opts ...Option) {
+// FormatPrint prints a successful response in the specified format.
+//
+// trace_id is read from cmd's context instead of being passed in: the caller
+// no longer needs to plumb the server-echoed id around.
+func FormatPrint(cmd *cobra.Command, message, data string, opts ...Option) {
 	// get options
 	optMsg := &optionsMsg{
 		cmd:     cmd,
 		data:    data,
-		traceId: traceId,
 		message: message,
 	}
 	getOptions(optMsg, opts...)
 
 	fo := &formatOutput{
-		TraceId: optMsg.traceId,
+		Ok:      true,
+		Code:    0,
+		TraceId: log.TraceID(cmdContext(cmd)),
 		Message: optMsg.message,
 		Hints:   optMsg.hints,
 	}
-	dataMap := make(map[string]interface{})
-	err := json.Unmarshal([]byte(optMsg.data), &dataMap)
-	if err != nil {
+	if optMsg.dropTraceId {
+		fo.TraceId = ""
+	}
+	// Carry the payload as raw JSON rather than decoding it into
+	// map[string]interface{}:
+	//   - top-level arrays / scalars (e.g. `event list` returns an array)
+	//     survive intact instead of degrading into a quoted, escaped string;
+	//   - numbers keep their original textual precision (no float64
+	//     round-trip mangling large int64 ids);
+	//   - field order matches what the caller produced.
+	// A non-JSON payload keeps the historical behaviour of being emitted as a
+	// plain string so a malformed upstream body is never silently dropped.
+	if !json.Valid([]byte(optMsg.data)) {
 		fo.Data = optMsg.data
 	} else {
-		fo.Data = dataMap
+		fo.Data = json.RawMessage(optMsg.data)
 	}
 
 	// Append `_notice.update` when:
@@ -131,24 +166,100 @@ func FormatPrint(cmd *cobra.Command, traceId, message, data string, opts ...Opti
 		}
 	}
 
-	var b []byte
-	f := GetFormat(cmd)
-	switch f {
-	case "json-pretty":
-		b, _ = marshalNoEscape(fo, true)
-	case "json":
-		fallthrough
-	default:
-		b, _ = marshalNoEscape(fo, false)
+	PrintInfof(cmd, string(marshalByFormat(cmd, fo)))
+}
+
+// FormatError renders a failed response as the same envelope FormatPrint
+// produces, and writes it to stderr.
+//
+// This is the single failure entry point, driven by rootCmd.Execute. EVERY
+// command — including the ones whose *success* output deliberately bypasses
+// the envelope (auth login/status, event consume) — renders its failure this
+// way. The two channels are independent: stdout is exempt from the envelope
+// where a command has its own output shape, but stderr always carries the
+// envelope so an agent needs exactly one parser and one success check (ok)
+// for errors.
+//
+// When the error carries structured diagnostics (see exception.TmeetError.Data),
+// they are rendered under `data`. This is what lets `event status` / `event
+// stop` report an unhealthy bus on stderr with ok=false and a non-zero exit
+// code while still handing the caller the full buses[] / results[] shape —
+// the success/exit-code/data signals all agree, and no diagnostic is flattened
+// into a message string. Errors without data render exactly as before.
+//
+// Failure responses never carry _notice.update and never go through the
+// --compact trimming, otherwise a failed command could end up with an empty
+// message and leave the Agent with nothing actionable.
+func FormatError(cmd *cobra.Command, err error) {
+	if err == nil {
+		return
 	}
-	PrintInfof(cmd, string(b))
+
+	code, message := exception.FromError(err)
+	fo := &formatOutput{
+		Ok:      false,
+		Code:    code,
+		TraceId: log.TraceID(cmdContext(cmd)),
+		Message: message,
+		// nil keeps the historic shape: the key is omitted entirely.
+		Data: exception.DataOf(err),
+	}
+
+	b := marshalByFormat(cmd, fo)
+
+	// A nil cmd means we are outside of the cobra tree (very early init
+	// failure); fall back to stderr directly.
+	if cmd == nil {
+		fmt.Fprintln(os.Stderr, string(b))
+		return
+	}
+	_, _ = fmt.Fprintln(cmd.ErrOrStderr(), string(b))
+}
+
+// FormatFatal renders a catastrophic failure (panic recovery) as an envelope
+// on stderr. It is exported for packages that cannot reach FormatError, most
+// notably internal/crash which runs while the cobra tree may already be
+// unwinding.
+//
+// It intentionally bypasses cmd entirely: no _notice, no compact, plain stderr.
+func FormatFatal(err error, code int, traceId string) {
+	message := "fatal error"
+	if err != nil {
+		message = err.Error()
+	}
+	fo := &formatOutput{
+		Ok:      false,
+		Code:    code,
+		TraceId: traceId,
+		Message: message,
+	}
+	b, _ := marshalNoEscape(fo, false)
+	_, _ = fmt.Fprintln(os.Stderr, string(b))
+}
+
+// cmdContext returns cmd's context, tolerating a nil cmd.
+func cmdContext(cmd *cobra.Command) context.Context {
+	if cmd == nil {
+		return nil
+	}
+	return cmd.Context()
 }
 
 // GetFormat gets the format.
 func GetFormat(cmd *cobra.Command) string {
-	f, err := cmd.Root().PersistentFlags().GetString("format")
-	if err != nil || f == "" {
+	if cmd == nil {
 		return "json"
 	}
-	return f
+	root := cmd.Root()
+	if root == nil {
+		return "json"
+	}
+	flag := root.PersistentFlags().Lookup("format")
+	if flag == nil || flag.Value == nil {
+		return "json"
+	}
+	if f := flag.Value.String(); f != "" {
+		return f
+	}
+	return "json"
 }

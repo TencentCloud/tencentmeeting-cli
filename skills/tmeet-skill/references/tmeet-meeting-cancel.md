@@ -6,16 +6,16 @@
 
 ```bash
 # 取消普通会议
-tmeet meeting cancel --meeting-id "100000000"
+tmeet meeting cancel --meeting-id "6953553464429888300"
 
 # 取消周期性会议的某个子会议
 tmeet meeting cancel \
-  --meeting-id "100000000" \
-  --sub-meeting-id "200000001"
+  --meeting-id "6953553464429888300" \
+  --sub-meeting-id "6953553464429888301"
 
 # 取消整场周期性会议
 tmeet meeting cancel \
-  --meeting-id "100000000" \
+  --meeting-id "6953553464429888300" \
   --meeting-type 1
 ```
 

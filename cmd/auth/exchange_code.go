@@ -46,7 +46,7 @@ func (o *ExchangeCodeOptions) Run(cmd *cobra.Command, _ []string) error {
 		log.Errorf(cmd.Context(), "exchange auth code failed: %v", err)
 		return err
 	}
-	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data)
+	output.FormatPrint(cmd, rsp.Message, rsp.Data)
 	return nil
 }
 

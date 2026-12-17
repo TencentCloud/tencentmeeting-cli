@@ -6,9 +6,25 @@ import (
 )
 
 // TmeetError represents a Tmeet error.
+//
+// Data is an optional structured payload. When the error reaches the failure
+// envelope, it is rendered under `data`, letting a command that finishes with a
+// non-zero exit code hand an Agent the structured diagnostics it produced
+// (e.g. `event stop`'s per-result state / pid / hint) instead of flattening
+// them into a message string. nil (the default) means "no data" and the
+// envelope omits the key entirely.
+//
+// ExitCode is the process exit code this error maps to. Zero — the default for
+// every pre-existing error — and 1 both mean "regular failure"; only values
+// greater than 1 are honoured, so a command can express a more specific
+// contract (2 = unhealthy bus state for `event status --fail-on-orphan` /
+// `event stop`) without the root dispatcher knowing anything about that
+// command family.
 type TmeetError struct {
-	Code    int
-	Message string
+	Code     int
+	Message  string
+	Data     interface{}
+	ExitCode int
 }
 
 func (e *TmeetError) Error() string {
@@ -20,7 +36,25 @@ func (e *TmeetError) With(format string, args ...interface{}) error {
 	if e == nil || message == "" {
 		return e
 	}
-	return NewTmeetError(e.Code, message)
+	return &TmeetError{Code: e.Code, Message: message, Data: e.Data, ExitCode: e.ExitCode}
+}
+
+// WithData derives a copy carrying a structured payload for the failure
+// envelope's `data` field.
+func (e *TmeetError) WithData(data interface{}) *TmeetError {
+	if e == nil {
+		return nil
+	}
+	return &TmeetError{Code: e.Code, Message: e.Message, Data: data, ExitCode: e.ExitCode}
+}
+
+// WithExitCode derives a copy mapping to the given process exit code. Values
+// of 0 and 1 are equivalent: both resolve to the regular failure code 1.
+func (e *TmeetError) WithExitCode(code int) *TmeetError {
+	if e == nil {
+		return nil
+	}
+	return &TmeetError{Code: e.Code, Message: e.Message, Data: e.Data, ExitCode: code}
 }
 
 // NewTmeetError creates a new Tmeet error.
@@ -28,14 +62,89 @@ func NewTmeetError(code int, message string) *TmeetError {
 	return &TmeetError{Code: code, Message: message}
 }
 
+// DataOf returns err's structured payload when it carries one, else nil.
+// Errors that do not originate from a *TmeetError never carry data.
+func DataOf(err error) interface{} {
+	var tmeetErr *TmeetError
+	if errors.As(err, &tmeetErr) {
+		return tmeetErr.Data
+	}
+	return nil
+}
+
+// ExitCodeOf resolves err to a process exit code: 1 for regular failures, or
+// the TmeetError's ExitCode when it is greater than 1.
+//
+// Server-side business errors always map to 1 — an API rejecting the request is
+// an ordinary command failure, not a special exit contract.
+func ExitCodeOf(err error) int {
+	var tmeetErr *TmeetError
+	if errors.As(err, &tmeetErr) && tmeetErr.ExitCode > 1 {
+		return tmeetErr.ExitCode
+	}
+	return 1
+}
+
 // Is checks whether two errors are equal.
 func Is(err, target error) bool {
-	tmeetErr, errOk := err.(*TmeetError)
-	targetTmeetErr, targetOk := target.(*TmeetError)
+	var tmeetErr *TmeetError
+	errOk := errors.As(err, &tmeetErr)
+	var targetTmeetErr *TmeetError
+	targetOk := errors.As(target, &targetTmeetErr)
 	if !errOk || !targetOk {
 		return errors.Is(err, target)
 	}
 	return tmeetErr.Code == targetTmeetErr.Code
+}
+
+// ServerBusinessError represents a business failure returned by the backend
+// with a non-2xx HTTP status.
+//
+// It carries exactly what the envelope needs: the server's new_error_code and
+// its human-readable message. There is deliberately no fallback to the legacy
+// error_code and no extra payload, so an Agent sees one unambiguous code.
+type ServerBusinessError struct {
+	// Code is error_info.new_error_code. Zero means the body could not be
+	// parsed; FromError then falls back to ClientCodeUnknown.
+	Code    int
+	Message string
+}
+
+func (e *ServerBusinessError) Error() string {
+	if e == nil {
+		return ""
+	}
+	return e.Message
+}
+
+// FromError resolves an error into the (code, message) pair rendered in the
+// failure envelope.
+//
+// Precedence:
+//  1. *ServerBusinessError -> the server's new_error_code is passed through
+//     verbatim (no client-side remapping).
+//  2. *TmeetError -> its client-side code.
+//  3. anything else -> ClientCodeUnknown with err.Error().
+//
+// A ServerBusinessError with a zero code, or one with an empty message, is
+// treated as unparseable and degrades to ClientCodeUnknown so that we never
+// pretend to know a business code we do not have.
+func FromError(err error) (code int, message string) {
+	if err == nil {
+		return ClientCodeOk, ""
+	}
+
+	var serverErr *ServerBusinessError
+	if errors.As(err, &serverErr) && serverErr.Code != 0 {
+		return serverErr.Code, serverErr.Message
+	}
+
+	var tmeetErr *TmeetError
+	if errors.As(err, &tmeetErr) {
+		return tmeetErr.Code, tmeetErr.Message
+	}
+
+	return ClientCodeUnknown, err.Error()
 }
 
 var (
@@ -88,6 +197,12 @@ var (
 	EventBusError = NewTmeetError(ClientCodeEventBus, "event bus error")
 	// EventBusNotRunningError indicates the event bus is not running.
 	EventBusNotRunningError = NewTmeetError(ClientCodeEventBusNotRunning, "event bus not running")
+	// EventBusUnhealthyError indicates the command ran successfully but the bus
+	// is in a state that needs operator action (orphan / stale_owner / refused /
+	// errored). It maps to exit code 2 and carries the structured result under
+	// the failure envelope's `data`; callers attach the payload with WithData and
+	// the exit code with WithExitCode.
+	EventBusUnhealthyError = NewTmeetError(ClientCodeEventBusUnhealthy, "event bus unhealthy")
 
 	// UpdateLockError indicates failure to prepare or acquire the update lock.
 	UpdateLockError = NewTmeetError(ClientCodeUpdateLock, "update lock error")

@@ -13,7 +13,7 @@
 
 `short-summary` 不传或为 `false` 时走此模式。
 
-> **meeting-code 与 meeting-id 的区别**：`meeting-code` 是会议号（通常为 9~12 位数字），`meeting-id` 是会议唯一标识（通常为 13 位以上的数字字符串）。
+> **meeting-code 与 meeting-id 的区别**：会议号 9~12 位纯数字 → `--meeting-code`；13 位以上纯数字是会议 ID → `--meeting-id`。判定规则见 SKILL.md「会议标识」。
 
 ### 用法
 
@@ -30,7 +30,7 @@ tmeet minutes get --meeting-code "295150176"
 # 按会议 ID + 子会议 ID 查询（周期性会议）
 tmeet minutes get \
   --meeting-id "6953553464429888300" \
-  --sub-meeting-id "100001"
+  --sub-meeting-id "1796860800"
 
 # 仅获取概览和待办，不获取要点
 tmeet minutes get \
@@ -135,4 +135,4 @@ tmeet minutes get --short-summary --minute-id "<①返回的 minutes[].minute_id
 
 | 现象 | 处理 |
 |------|------|
-| `--meeting-code` 报错表示会议号无效 / 会议不存在 | 请用户检查会议号是否正确（一般为 9-12 位数字），**不要再尝试其他查询操作**（不要改用 `--meeting-id` 或其他参数继续试） |
+| `--meeting-code` 报错表示会议号无效 / 会议不存在 | 会议号无效即停，格式见 SKILL.md「会议标识」；**不换值重试、不改用 `--meeting-id` 或其他参数继续试** |

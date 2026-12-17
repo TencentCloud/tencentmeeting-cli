@@ -124,21 +124,26 @@ func (o *ContentOptions) runTranscriptGet(cmd *cobra.Command) error {
 	}
 
 	convertMap := map[string]utils.FieldConverter{
-		"minutes.paragraphs":                      utils.ParagraphFlattenConverter,
+		"minutes.paragraphs":                      ParagraphFlattenConverter,
 		"minutes.audio_detect":                    utils.RecordAudioDetectConverter,
 		"minutes.no_permission_ranges.start_time": utils.HHMMSSConverter,
 		"minutes.no_permission_ranges.end_time":   utils.HHMMSSConverter,
 	}
-	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data,
+	output.FormatPrint(cmd, rsp.Message, rsp.Data,
 		output.WithConvert(convertMap))
 	return nil
 }
 
 // runTranscriptListByUrl corresponds to legacy `transcript-list`.
 func (o *ContentOptions) runTranscriptListByUrl(cmd *cobra.Command) error {
-	pageSize, err := cmdutil.ClampingPageSize(cmd, o.PageSize, 5)
+	pageSize, pageSizeHint, err := cmdutil.ClampingPageSize(o.PageSize, 5)
 	if err != nil {
 		return err
+	}
+
+	var hints []string
+	if pageSizeHint != "" {
+		hints = append(hints, pageSizeHint)
 	}
 
 	body := map[string]interface{}{
@@ -161,13 +166,14 @@ func (o *ContentOptions) runTranscriptListByUrl(cmd *cobra.Command) error {
 	}
 
 	convertMap := map[string]utils.FieldConverter{
-		"list.minutes.paragraphs":                      utils.ParagraphFlattenConverter,
+		"list.minutes.paragraphs":                      ParagraphFlattenConverter,
 		"list.minutes.audio_detect":                    utils.RecordAudioDetectConverter,
 		"list.minutes.no_permission_ranges.start_time": utils.HHMMSSConverter,
 		"list.minutes.no_permission_ranges.end_time":   utils.HHMMSSConverter,
 	}
-	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data,
-		output.WithConvert(convertMap))
+	output.FormatPrint(cmd, rsp.Message, rsp.Data,
+		output.WithConvert(convertMap),
+		output.WithHints(func(string) []string { return hints }))
 	return nil
 }
 
@@ -194,7 +200,7 @@ func (o *ContentOptions) runTranscriptSearch(cmd *cobra.Command) error {
 	convertMap := map[string]utils.FieldConverter{
 		"start_time": utils.HHMMSSConverter,
 	}
-	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data,
+	output.FormatPrint(cmd, rsp.Message, rsp.Data,
 		output.WithCompact(middleWare.GetCompactFields(cmd.Context())),
 		output.WithConvert(convertMap))
 	return nil

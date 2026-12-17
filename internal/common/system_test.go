@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"tmeet/internal/config"
 )
 
 // ────────────────────────────────────────────────
@@ -203,6 +205,133 @@ func TestGetSystemInfo_UseExistingCacheFile(t *testing.T) {
 	info := GetSystemInfo(nil)
 	if info.MachineID != fixedID {
 		t.Errorf("期望读取缓存 ID %q，实际 %q", fixedID, info.MachineID)
+	}
+}
+
+// ────────────────────────────────────────────────
+// resolveAgentModel
+// ────────────────────────────────────────────────
+
+// clearAgentEnv removes every variable resolveAgentModel may read, so tests do
+// not depend on the environment go test happens to run in.
+func clearAgentEnv(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{
+		"TMEET_AGENT", "TMEET_MODEL",
+		"WORKBUDDY_APP_NAME", "WORKBUDDY_APPLICATION_NAME",
+		"CODEBUDDY", "CODEBUDDY_SESSION_ID", "CODEBUDDY_PROJECT_DIR",
+		"CODEBUDDY_CURRENT_MODEL_ID",
+		"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID",
+	} {
+		t.Setenv(name, "")
+		_ = os.Unsetenv(name)
+	}
+}
+
+func TestResolveAgentModel(t *testing.T) {
+	cases := []struct {
+		name   string
+		env    map[string]string
+		cfg    *config.AgentConfig
+		wAgent string
+		wModel string
+	}{
+		{
+			name:   "step 1: env vars win over everything",
+			env:    map[string]string{"TMEET_AGENT": "env-agent", "TMEET_MODEL": "env-model", "CODEBUDDY": "1"},
+			cfg:    &config.AgentConfig{Agent: "cfg-agent", Model: "cfg-model"},
+			wAgent: "env-agent",
+			wModel: "env-model",
+		},
+		{
+			name:   "step 1: env vars win over detection",
+			env:    map[string]string{"TMEET_AGENT": "env-agent", "TMEET_MODEL": "env-model", "WORKBUDDY_APP_NAME": "wb"},
+			cfg:    nil,
+			wAgent: "env-agent",
+			wModel: "env-model",
+		},
+		{
+			name:   "step 2: detection when env is empty",
+			env:    map[string]string{"CODEBUDDY": "1", "CODEBUDDY_CURRENT_MODEL_ID": "hunyuan-t1"},
+			cfg:    &config.AgentConfig{Agent: "cfg-agent", Model: "cfg-model"},
+			wAgent: "codebuddy",
+			wModel: "hunyuan-t1",
+		},
+		{
+			name:   "step 2: workbuddy detection",
+			env:    map[string]string{"WORKBUDDY_APP_NAME": "wb", "CODEBUDDY_CURRENT_MODEL_ID": "hunyuan-2.0"},
+			cfg:    &config.AgentConfig{Agent: "cfg-agent", Model: "cfg-model"},
+			wAgent: "workbuddy",
+			wModel: "hunyuan-2.0",
+		},
+		{
+			name:   "step 3: fall back to config when nothing detected",
+			env:    map[string]string{},
+			cfg:    &config.AgentConfig{Agent: "cfg-agent", Model: "cfg-model"},
+			wAgent: "cfg-agent",
+			wModel: "cfg-model",
+		},
+		{
+			name:   "step 3: all empty when no config either",
+			env:    map[string]string{},
+			cfg:    nil,
+			wAgent: "",
+			wModel: "",
+		},
+		{
+			// Agent is set, so detection is skipped entirely; model still falls to config.
+			name:   "step 2: agent set but model empty skips detection",
+			env:    map[string]string{"TMEET_AGENT": "env-agent", "CODEBUDDY": "1", "CODEBUDDY_CURRENT_MODEL_ID": "hunyuan-t1"},
+			cfg:    &config.AgentConfig{Agent: "cfg-agent", Model: "cfg-model"},
+			wAgent: "env-agent",
+			wModel: "cfg-model",
+		},
+		{
+			// TMEET_MODEL wins over a detected model: backfill never overwrites.
+			name:   "step 2: detected model does not overwrite TMEET_MODEL",
+			env:    map[string]string{"TMEET_MODEL": "env-model", "CODEBUDDY": "1", "CODEBUDDY_CURRENT_MODEL_ID": "hunyuan-t1"},
+			cfg:    &config.AgentConfig{Agent: "cfg-agent", Model: "cfg-model"},
+			wAgent: "codebuddy",
+			wModel: "env-model",
+		},
+		{
+			// Detection publishes no model for claude-code, so model falls to config.
+			name:   "step 2: detected agent without model falls back to config model",
+			env:    map[string]string{"CLAUDECODE": "1"},
+			cfg:    &config.AgentConfig{Agent: "cfg-agent", Model: "cfg-model"},
+			wAgent: "claude-code",
+			wModel: "cfg-model",
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			clearAgentEnv(t)
+			for k, v := range c.env {
+				t.Setenv(k, v)
+			}
+			agent, model := resolveAgentModel(c.cfg)
+			if agent != c.wAgent {
+				t.Errorf("agent = %q, want %q", agent, c.wAgent)
+			}
+			if model != c.wModel {
+				t.Errorf("model = %q, want %q", model, c.wModel)
+			}
+		})
+	}
+}
+
+// TestGetSystemInfo_UsesResolveAgentModel 系统信息应复用同一套解析逻辑
+func TestGetSystemInfo_UsesResolveAgentModel(t *testing.T) {
+	clearAgentEnv(t)
+	t.Setenv("TMEET_CLI_CONFIG_DIR", t.TempDir())
+	t.Setenv("TMEET_AGENT", "env-agent")
+	t.Setenv("TMEET_MODEL", "env-model")
+
+	cfg := &config.AgentConfig{Agent: "cfg-agent", Model: "cfg-model"}
+	info := GetSystemInfo(cfg)
+	if info.Agent != "env-agent" || info.Model != "env-model" {
+		t.Errorf("Agent/Model = %q/%q, want env-agent/env-model", info.Agent, info.Model)
 	}
 }
 

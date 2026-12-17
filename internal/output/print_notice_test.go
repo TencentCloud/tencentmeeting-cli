@@ -77,7 +77,7 @@ func TestFormatPrint_NoNotice_WhenNoTmeetRegistered(t *testing.T) {
 	installTmeet(t, nil)
 
 	cmd, stdout, _ := newTestCmd(t, "")
-	FormatPrint(cmd, "trace-xyz", "ok", `{"foo":"bar"}`)
+	FormatPrint(cmd, "ok", `{"foo":"bar"}`)
 
 	if strings.Contains(stdout.String(), "_notice") {
 		t.Fatalf("expected no _notice when no Tmeet registered, got %q", stdout.String())
@@ -96,7 +96,7 @@ func TestFormatPrint_WithoutUpdateNotice_Suppresses(t *testing.T) {
 
 	installTmeet(t, stubTmeet(openId, "v1.0.19"))
 
-	FormatPrint(cmd, "trace-xyz", "ok", `{"foo":"bar"}`, WithoutUpdateNotice())
+	FormatPrint(cmd, "ok", `{"foo":"bar"}`, WithoutUpdateNotice())
 
 	if strings.Contains(stdout.String(), "_notice") {
 		t.Fatalf("WithoutUpdateNotice should suppress, got %q", stdout.String())
@@ -117,7 +117,7 @@ func TestFormatPrint_ThrottlesByLastNoticeSentinel(t *testing.T) {
 	cmd, stdout, _ := newTestCmd(t, "")
 	installTmeet(t, stubTmeet(openId, "v1.0.19"))
 
-	FormatPrint(cmd, "trace-xyz", "ok", `{"foo":"bar"}`)
+	FormatPrint(cmd, "ok", `{"foo":"bar"}`)
 
 	if strings.Contains(stdout.String(), "_notice") {
 		t.Fatalf("gap gate should suppress proactive notice, got %q", stdout.String())

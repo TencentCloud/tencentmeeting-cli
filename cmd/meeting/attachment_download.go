@@ -113,6 +113,6 @@ func (o *AttachmentDownloadOptions) Run(cmd *cobra.Command, args []string) error
 		"file_url":  addr.DownloadURL,
 		"path":      absPath,
 	})
-	output.FormatPrint(cmd, addr.TraceId, "attachment downloaded", string(data))
+	output.FormatPrint(cmd, "attachment downloaded", string(data))
 	return nil
 }

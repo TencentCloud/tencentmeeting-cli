@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 
+	"tmeet/internal/common/agentdetect"
 	"tmeet/internal/config"
 )
 
@@ -36,21 +37,12 @@ const machineIDFile = ".machine_id"
 // It first tries to read the machineID from the local cache file;
 // if not found, it generates a new one and writes it to the file (only the first writer succeeds in concurrent scenarios).
 //
-// Agent / Model are resolved in this order:
-//  1. TMEET_AGENT / TMEET_MODEL environment variables.
-//  2. agentCfg.Agent / agentCfg.Model when agentCfg is non-nil.
-//  3. Empty string.
+// Agent / Model are resolved by resolveAgentModel: TMEET_AGENT / TMEET_MODEL,
+// then agentdetect, then agentCfg.
 func GetSystemInfo(agentCfg *config.AgentConfig) *SystemInfo {
 	cacheFile := filepath.Join(config.GetConfigDir(), machineIDFile)
 
-	agent := os.Getenv("TMEET_AGENT")
-	model := os.Getenv("TMEET_MODEL")
-	if agent == "" && agentCfg != nil {
-		agent = agentCfg.Agent
-	}
-	if model == "" && agentCfg != nil {
-		model = agentCfg.Model
-	}
+	agent, model := resolveAgentModel(agentCfg)
 
 	// 1. Try to read from local file first.
 	if id, err := readMachineIDFromFile(cacheFile); err == nil && id != "" {
@@ -181,4 +173,46 @@ func parsePrettyName(content string) string {
 		}
 	}
 	return ""
+}
+
+// resolveAgentModel determines the calling AI agent and the LLM model in use,
+// trying three sources in priority order:
+//
+//  1. TMEET_AGENT / TMEET_MODEL environment variables, honoured per-field: a
+//     value present here is never overridden by a lower-priority source.
+//  2. agentdetect.Detect, consulted only when TMEET_AGENT is empty (detection is
+//     a whole-environment probe keyed on "which CLI am I running under", so an
+//     explicit agent override must short-circuit it). On a hit the detected
+//     agent is authoritative; the detected model is only backfilled, never
+//     overwriting TMEET_MODEL.
+//  3. agentCfg.Agent / agentCfg.Model, read from agent.json, when agentCfg is
+//     non-nil.
+//
+// Unresolvable fields stay empty. Callers should treat an empty Agent as
+// "no agent identified" rather than "a human is calling".
+func resolveAgentModel(agentCfg *config.AgentConfig) (agent, model string) {
+	agent = strings.TrimSpace(os.Getenv("TMEET_AGENT"))
+	model = strings.TrimSpace(os.Getenv("TMEET_MODEL"))
+
+	// Step 2: only when no explicit agent was supplied.
+	if agent == "" {
+		if det := agentdetect.Detect(); det.OK() {
+			agent = det.Agent.String()
+			if det.Model != "" && model == "" {
+				model = det.Model
+			}
+		}
+	}
+
+	// Step 3 fills whatever is still missing.
+	if agentCfg != nil {
+		if agent == "" {
+			agent = strings.TrimSpace(agentCfg.Agent)
+		}
+		if model == "" {
+			model = strings.TrimSpace(agentCfg.Model)
+		}
+	}
+
+	return agent, model
 }

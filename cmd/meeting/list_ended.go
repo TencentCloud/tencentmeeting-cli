@@ -22,7 +22,6 @@ type ListEndedOptions struct {
 	// if both --start and --end are omitted, defaults to the last 30 days (up to now)
 	StartTime string // Query start time, ISO 8601, e.g. 2026-03-12T15:00+08:00
 	EndTime   string // Query end time, ISO 8601, e.g. 2026-03-12T15:00+08:00
-	Page      int    // Page number, starting from 1, deprecated use PageToken instead
 	PageSize  int    // Page size
 	PageToken string // Page token for pagination
 }
@@ -44,33 +43,29 @@ func newListEndedCmd(tmeet *internal.Tmeet) *cobra.Command {
 		"if both --start and --end are omitted, defaults to the last 30 days (up to now)")
 	cmd.Flags().StringVar(&opts.EndTime, "end", "", "query end time (ISO 8601, e.g. 2026-03-12T15:00+08:00); "+
 		"if both --start and --end are omitted, defaults to the last 30 days (up to now)")
-	cmd.Flags().IntVar(&opts.Page, "page", 0, "page number, starting from 1, (deprecated, use --page-token instead)")
 	cmd.Flags().IntVar(&opts.PageSize, "page-size", 30, "page size, default 30, max 30")
 	cmd.Flags().StringVar(&opts.PageToken, "page-token", "", "page token for pagination")
 
 	flagalias.BindTimeRange(cmd)
 
-	// mark deprecated
-	_ = cmd.Flags().MarkDeprecated("page", "use --page-token instead")
 	return cmd
 }
 
 func (o *ListEndedOptions) Run(cmd *cobra.Command, args []string) error {
 	queryParams := thttp.QueryParams{}
 
-	// pagination compatibility
-	pageValue, pageType := cmdutil.ChoosePageOrToken(o.Page, o.PageToken)
-	queryParams.Set("page_type", strconv.Itoa(pageType))
-	if pageType == cmdutil.PageTypeOld {
-		queryParams.Set("page", pageValue)
-	} else {
-		queryParams.Set("page_token", pageValue)
-	}
-	pageSize, err := cmdutil.ClampingPageSize(cmd, o.PageSize, cmdutil.PageSizeMaxMeetings)
+	queryParams.Set("page_type", strconv.Itoa(cmdutil.PageTypeToken))
+	queryParams.Set("page_token", o.PageToken)
+	pageSize, pageSizeHint, err := cmdutil.ClampingPageSize(o.PageSize, cmdutil.PageSizeMaxMeetings)
 	if err != nil {
 		return err
 	}
 	queryParams.Set("page_size", strconv.Itoa(pageSize))
+
+	var hints []string
+	if pageSizeHint != "" {
+		hints = append(hints, pageSizeHint)
+	}
 
 	if o.StartTime != "" {
 		startTs, err := utils.ISO8601ToTimeStamp(o.StartTime)
@@ -114,8 +109,9 @@ func (o *ListEndedOptions) Run(cmd *cobra.Command, args []string) error {
 		"meeting_info_list.description.attachments.upload_time": utils.TimestampConverter,
 		"meeting_info_list.description.attachments.type":        utils.MeetingAttachmentTypeConverter,
 	}
-	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data,
+	output.FormatPrint(cmd, rsp.Message, rsp.Data,
 		output.WithCompact(compactFieldsWithAllEnrichments(cmd.Context())),
-		output.WithConvert(convertMap))
+		output.WithConvert(convertMap),
+		output.WithHints(func(string) []string { return hints }))
 	return nil
 }

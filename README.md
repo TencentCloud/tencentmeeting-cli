@@ -135,6 +135,25 @@ tmeet meeting get --meeting-id "6953553464429888300" --format json-pretty
 tmeet record search --meeting-id "6953553464429888300" --compact
 ```
 
+### 响应信封
+
+成功与失败使用同一种结构，判断结果只看 `ok` 与 `code`：
+
+```json
+{"ok":true,"code":0,"trace_id":"<32位hex>","message":"success","data":{...}}
+```
+
+| 字段 | 说明 |
+|------|------|
+| `ok` | `true` 成功，`false` 失败 |
+| `code` | `0` 表示成功；失败时为客户端错误码（如 `1000` 参数错误、`1004` 未登录、`1008` 未知错误）或服务端业务码（如 `101009003`） |
+| `trace_id` | 本次调用链路 ID，与请求头 `trace-id` 一致，便于服务端日志排查 |
+| `message` | 人类可读的结果说明 |
+| `data` | 业务数据，失败时可能缺省 |
+| `hints` | 附加提示，如部分成功时逐项列出失败子操作 |
+
+失败信封写入 **stderr** 且进程退出码非零，stdout 为空；成功信封写入 stdout。`auth login`、`auth status` 与 `event` 子命令族不使用该信封。
+
 ---
 
 ## 分页参数说明
@@ -203,6 +222,7 @@ tmeet [--format json|json-pretty] [--compact] [-V]
 │   ├── get            # 获取会议详情
 │   ├── list           # 获取进行中/即将开始的会议列表
 │   ├── list-ended     # 获取已结束的会议列表
+│   ├── list-add       # 把已存在的会议加入我的会议列表（收藏）
 │   ├── search         # 按关键词/会议号/时间范围搜索会议
 │   ├── invitees-list    # 获取会议受邀者列表
 │   ├── invitees-add     # 添加会议受邀者

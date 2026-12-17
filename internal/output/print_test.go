@@ -2,12 +2,15 @@ package output
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"math"
 	"os"
 	"strings"
 	"testing"
+	"tmeet/internal/cmdutil"
+	"tmeet/internal/log"
 
 	"github.com/spf13/cobra"
 )
@@ -39,6 +42,17 @@ func newTestCmd(t *testing.T, format string) (*cobra.Command, *bytes.Buffer, *by
 	child.SetErr(&stderr)
 
 	return child, &stdout, &stderr
+}
+
+// newTestCmdWithTrace is newTestCmd plus a ctx that carries traceID, so tests
+// can assert on the envelope's trace_id without passing it to FormatPrint.
+func newTestCmdWithTrace(t *testing.T, format, traceID string) (*cobra.Command, *bytes.Buffer, *bytes.Buffer) {
+	t.Helper()
+	cmd, stdout, stderr := newTestCmd(t, format)
+	ctx := context.WithValue(context.Background(), log.CtxTraceIDKey, traceID)
+	cmd.Root().SetContext(ctx)
+	cmd.SetContext(ctx)
+	return cmd, stdout, stderr
 }
 
 // captureStdStream redirects os.Stdout or os.Stderr for the duration of fn
@@ -325,8 +339,8 @@ func mustDecode(t *testing.T, raw string) decodedOutput {
 
 func TestFormatPrint(t *testing.T) {
 	t.Run("default format is compact JSON with newline", func(t *testing.T) {
-		cmd, stdout, _ := newTestCmd(t, "")
-		FormatPrint(cmd, "trace-1", "ok", `{"a":1}`)
+		cmd, stdout, _ := newTestCmdWithTrace(t, "", "trace-1")
+		FormatPrint(cmd, "ok", `{"a":1}`)
 
 		raw := stdout.String()
 		if !strings.HasSuffix(raw, "\n") {
@@ -352,8 +366,8 @@ func TestFormatPrint(t *testing.T) {
 	})
 
 	t.Run("json-pretty produces multi-line indented output", func(t *testing.T) {
-		cmd, stdout, _ := newTestCmd(t, "json-pretty")
-		FormatPrint(cmd, "trace-2", "ok", `{"a":1}`)
+		cmd, stdout, _ := newTestCmdWithTrace(t, "json-pretty", "trace-2")
+		FormatPrint(cmd, "ok", `{"a":1}`)
 
 		trimmed := strings.TrimRight(stdout.String(), "\n")
 		if !strings.Contains(trimmed, "\n") {
@@ -368,7 +382,7 @@ func TestFormatPrint(t *testing.T) {
 
 	t.Run("invalid JSON data is kept as a raw string in the data field", func(t *testing.T) {
 		cmd, stdout, _ := newTestCmd(t, "")
-		FormatPrint(cmd, "t", "m", "not-a-json")
+		FormatPrint(cmd, "m", "not-a-json")
 
 		got := mustDecode(t, strings.TrimRight(stdout.String(), "\n"))
 		s, ok := got.Data.(string)
@@ -381,10 +395,10 @@ func TestFormatPrint(t *testing.T) {
 	})
 
 	t.Run("regression: percent signs in message and data survive", func(t *testing.T) {
-		cmd, stdout, _ := newTestCmd(t, "")
+		cmd, stdout, _ := newTestCmdWithTrace(t, "", "trace-%v")
 		msg := "进度 50% 完成 %s %!(MISSING)"
 		data := `{"url":"http://x.com/a%20b%2Fc","note":"100% done %d"}`
-		FormatPrint(cmd, "trace-%v", msg, data)
+		FormatPrint(cmd, msg, data)
 
 		raw := strings.TrimRight(stdout.String(), "\n")
 
@@ -420,7 +434,7 @@ func TestFormatPrint(t *testing.T) {
 	t.Run("HTML special chars are not escaped", func(t *testing.T) {
 		cmd, stdout, _ := newTestCmd(t, "")
 		data := `{"html":"<a href=\"?x=1&y=2\">go</a>"}`
-		FormatPrint(cmd, "t", "m", data)
+		FormatPrint(cmd, "m", data)
 
 		raw := stdout.String()
 		for _, bad := range []string{`\u0026`, `\u003c`, `\u003e`} {
@@ -437,7 +451,7 @@ func TestFormatPrint(t *testing.T) {
 
 	t.Run("WithHints option is honored", func(t *testing.T) {
 		cmd, stdout, _ := newTestCmd(t, "")
-		FormatPrint(cmd, "t", "m", `{"a":1}`, WithHints(func(_ string) []string {
+		FormatPrint(cmd, "m", `{"a":1}`, WithHints(func(_ string) []string {
 			return []string{"hint-A", "hint-B"}
 		}))
 
@@ -449,7 +463,7 @@ func TestFormatPrint(t *testing.T) {
 
 	t.Run("empty traceId and message are omitted from JSON", func(t *testing.T) {
 		cmd, stdout, _ := newTestCmd(t, "")
-		FormatPrint(cmd, "", "", `{"a":1}`)
+		FormatPrint(cmd, "", `{"a":1}`)
 
 		raw := strings.TrimRight(stdout.String(), "\n")
 		if strings.Contains(raw, "trace_id") {
@@ -465,13 +479,55 @@ func TestFormatPrint(t *testing.T) {
 
 	t.Run("unknown format value falls back to compact JSON", func(t *testing.T) {
 		cmd, stdout, _ := newTestCmd(t, "yaml") // not supported
-		FormatPrint(cmd, "t", "m", `{"a":1}`)
+		FormatPrint(cmd, "m", `{"a":1}`)
 
 		trimmed := strings.TrimRight(stdout.String(), "\n")
 		if strings.Contains(trimmed, "\n") {
 			t.Errorf("unknown format should fall back to compact JSON, got %q", trimmed)
 		}
 		_ = mustDecode(t, trimmed) // must still be valid JSON
+	})
+
+	// Regression: data used to be decoded into map[string]interface{}, so a
+	// top-level JSON array (e.g. `event list`) degraded into an escaped
+	// string like "data":"[{\"key\":...}]". It must now stay a real array.
+	t.Run("top-level array data stays an array", func(t *testing.T) {
+		cmd, stdout, _ := newTestCmd(t, "")
+		FormatPrint(cmd, "", `[{"key":"meeting.started"},{"key":"meeting.end"}]`)
+
+		got := mustDecode(t, strings.TrimRight(stdout.String(), "\n"))
+		arr, ok := got.Data.([]interface{})
+		if !ok {
+			t.Fatalf("expected data as array, got %T (%v)", got.Data, got.Data)
+		}
+		if len(arr) != 2 {
+			t.Fatalf("expected 2 entries, got %d", len(arr))
+		}
+		first, _ := arr[0].(map[string]interface{})
+		if first["key"] != "meeting.started" {
+			t.Errorf("data[0].key got %v, want meeting.started", first["key"])
+		}
+	})
+
+	t.Run("empty array data stays []", func(t *testing.T) {
+		cmd, stdout, _ := newTestCmd(t, "")
+		FormatPrint(cmd, "", `[]`)
+
+		raw := strings.TrimRight(stdout.String(), "\n")
+		if !strings.Contains(raw, `"data":[]`) {
+			t.Errorf("empty array should render as [], got %q", raw)
+		}
+	})
+
+	// Large int64 ids must not go through float64, or they lose precision.
+	t.Run("large integers keep full precision", func(t *testing.T) {
+		cmd, stdout, _ := newTestCmd(t, "")
+		FormatPrint(cmd, "", `{"id":9007199254740993}`)
+
+		raw := strings.TrimRight(stdout.String(), "\n")
+		if !strings.Contains(raw, "9007199254740993") {
+			t.Errorf("int64 precision lost, got %q", raw)
+		}
 	})
 }
 
@@ -519,6 +575,62 @@ func TestGetFormat(t *testing.T) {
 
 		if got := GetFormat(child); got != "json" {
 			t.Errorf("GetFormat = %q, want %q", got, "json")
+		}
+	})
+}
+
+// TestGetFormatEnumFlag covers the production registration shape: --format is
+// a cmdutil.EnumValue, not a plain string flag. GetFormat must read it through
+// the pflag.Value interface, otherwise the *stringValue assertion inside
+// FlagSet.GetString fails and every call silently degrades to "json".
+func TestGetFormatEnumFlag(t *testing.T) {
+	newRoot := func(t *testing.T) (*cobra.Command, *cobra.Command) {
+		t.Helper()
+		root := &cobra.Command{Use: "root"}
+		target := "json"
+		cmdutil.EnumVar(root.PersistentFlags(), &target, "format", "json",
+			[]string{"json", "json-pretty"}, "output format")
+		child := &cobra.Command{Use: "child"}
+		root.AddCommand(child)
+		return root, child
+	}
+
+	t.Run("default resolves to json", func(t *testing.T) {
+		_, child := newRoot(t)
+		if got := GetFormat(child); got != "json" {
+			t.Errorf("GetFormat = %q, want %q", got, "json")
+		}
+	})
+
+	t.Run("explicit json-pretty is honoured", func(t *testing.T) {
+		root, child := newRoot(t)
+		if err := root.PersistentFlags().Set("format", "json-pretty"); err != nil {
+			t.Fatalf("set format flag: %v", err)
+		}
+		if got := GetFormat(child); got != "json-pretty" {
+			t.Errorf("GetFormat = %q, want %q", got, "json-pretty")
+		}
+	})
+
+	t.Run("unsupported value is rejected at parse time", func(t *testing.T) {
+		root, _ := newRoot(t)
+		if err := root.PersistentFlags().Set("format", "yaml"); err == nil {
+			t.Fatal("set format to yaml: want error, got nil")
+		}
+		// A rejected Set must not corrupt the current value.
+		if got := GetFormat(root); got != "json" {
+			t.Errorf("GetFormat after rejected Set = %q, want %q", got, "json")
+		}
+	})
+
+	t.Run("default value is visible as DefValue", func(t *testing.T) {
+		root, _ := newRoot(t)
+		flag := root.PersistentFlags().Lookup("format")
+		if flag == nil {
+			t.Fatal("format flag not registered")
+		}
+		if flag.DefValue != "json" {
+			t.Errorf("DefValue = %q, want %q", flag.DefValue, "json")
 		}
 	})
 }

@@ -192,8 +192,7 @@ func (o *CreateOptions) Run(cmd *cobra.Command, args []string) error {
 		if o.UntilDate != "" {
 			untilDate, err := utils.ISO8601ToTimeStamp(o.UntilDate)
 			if err != nil {
-				output.PrintErrorf(cmd, "--until-date format error: %v", err)
-				return nil
+				return exception.InvalidArgsError.With("--until-date format error: %v", err)
 			}
 			recurringRule["until_date"] = untilDate
 		}
@@ -270,17 +269,16 @@ func (o *CreateOptions) Run(cmd *cobra.Command, args []string) error {
 	// On success `data` is replaced by the detail payload (converted with the
 	// same table `meeting get` uses) and a hint is appended. On any failure
 	// the original write response is printed verbatim, without extra hints.
-	readback.Do(readback.Context(cmd), o.tmeet, rsp.TraceId, rsp.Message, rsp.Data, o.Hints(rsp.Data),
-		meetingReadBackReader(func() string { return extractMeetingIDFromCreate(rsp.Data) }),
-		func(r readback.Result) {
+	readback.Do(readback.Context(cmd), o.tmeet, rsp.Message, rsp.Data, o.Hints(rsp.Data),
+		meetingReadBackReader(func() string { return extractMeetingIDFromCreate(rsp.Data) }), func(r readback.Result) {
 			hints := r.Hints
 			if r.Ok {
-				output.FormatPrint(cmd, r.TraceID, r.Message, r.ReadData,
+				output.FormatPrint(cmd, r.Message, r.ReadData,
 					output.WithConvert(meetingDetailConvertMap()),
 					output.WithHints(func(string) []string { return hints }))
 				return
 			}
-			output.FormatPrint(cmd, r.TraceID, r.Message, r.WriteData,
+			output.FormatPrint(cmd, r.Message, r.WriteData,
 				output.WithConvert(convertMap),
 				output.WithHints(func(string) []string { return hints }))
 		})

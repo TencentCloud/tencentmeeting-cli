@@ -32,26 +32,32 @@ func TimeStampToISO8601(timestamp int64) string {
 	return t.Format(time.RFC3339)
 }
 
-// durationSecondsToHMS is an internal function that converts seconds to a time format string.
-// Outputs "MM:SS" if less than one hour, otherwise "HH:MM:SS".
+// durationSecondsToHMS converts a non-negative seconds count to a FIXED-WIDTH
+// "HH:MM:SS" string. The hours component is always present, so "00:05:00"
+// unambiguously means five minutes — a variable "MM:SS" shape could equally be
+// read as five o'clock, and an agent had no way to tell the two apart from the
+// string alone. Hours beyond 99 widen to three digits (e.g. "100:00:00")
+// rather than wrap, so the value is always readable left-to-right.
+//
+// Negative input is clamped to zero: an upstream negative duration is a
+// malformed value, not a real timestamp, and rendering it as "-1:-1:-1" (what
+// the previous arithmetic produced) is strictly worse than a stable "00:00:00".
 func durationSecondsToHMS(seconds int64) string {
+	if seconds < 0 {
+		seconds = 0
+	}
 	h := seconds / 3600
 	m := (seconds % 3600) / 60
 	s := seconds % 60
-	if h > 0 {
-		return fmt.Sprintf("%02d:%02d:%02d", h, m, s)
-	}
-	return fmt.Sprintf("%02d:%02d", m, s)
+	return fmt.Sprintf("%02d:%02d:%02d", h, m, s)
 }
 
-// DurationToHMS converts milliseconds to a time format string.
-// Outputs "MM:SS" if less than one hour, otherwise "HH:MM:SS".
+// DurationToHMS converts milliseconds to a fixed-width "HH:MM:SS" string.
 func DurationToHMS(milliseconds int64) string {
 	return durationSecondsToHMS(milliseconds / 1000)
 }
 
-// DurationSecondsToHMS converts seconds to a time format string.
-// Outputs "MM:SS" if less than one hour, otherwise "HH:MM:SS".
+// DurationSecondsToHMS converts seconds to a fixed-width "HH:MM:SS" string.
 func DurationSecondsToHMS(seconds int64) string {
 	return durationSecondsToHMS(seconds)
 }

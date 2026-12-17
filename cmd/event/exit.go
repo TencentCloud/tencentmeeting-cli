@@ -1,73 +1,62 @@
-// exit.go — exit-code-2 plumbing for `event status` / `event stop`.
+// exit.go — output helper shared by the one-shot event commands.
 //
-// `event status` / `event stop` require a non-zero, non-1 exit code when
-// health-check flags (e.g. `event status --fail-on-orphan`) detect anomalies,
-// so callers can distinguish "bus is healthy" (0) from "bus is in trouble" (2)
-// from "the command itself failed to run" (1).
+// `event list` / `schema` / `status` / `stop` all emit the same
+// {ok, code, trace_id, message, data} success envelope as the rest of the CLI,
+// so they share one render helper here instead of each re-deriving the
+// json.Marshal + FormatPrint + WithoutUpdateNotice dance.
 //
-// The root cobra dispatcher (cmd/root.go) collapses all RunE errors to
-// exit code 1, so we cannot signal exit 2 by returning a sentinel error.
-// Instead, status / stop call exitWithCodeAfterJSON which:
-//
-//   1. Writes the final JSON output (so jq pipelines still get clean stdout).
-//   2. Writes any final stderr hints.
-//   3. Calls os.Exit(2) — bypassing root's exit-code-1 normalisation.
-//
-// This is admittedly a hard exit, but it's confined to two commands whose
-// exit-code contract is part of their public API.  Tests substitute
-// exitFunc with a panic-style sentinel (see exit_test_hook.go) so
-// refused/errored paths can be asserted without taking down the test
-// process.
+// Note what this file does NOT do any more: it used to own an os.Exit-based
+// path (exitWithCodeAfterJSON) for the non-zero exit codes `event status
+// --fail-on-orphan` / `event stop` needed. Those commands now return an
+// *exception.TmeetError carrying Data + ExitCode, and cmd/root.go turns that
+// into "failure envelope on stderr + exit 2". No hard process exit, no test
+// hook, no second output contract.
 
 package event
 
 import (
-	"os"
+	"encoding/json"
 
 	"github.com/spf13/cobra"
 
+	"tmeet/internal/exception"
 	"tmeet/internal/output"
 )
 
-// exitCodeOrphan is the conventional code for "bus is in a bad state but
-// the command ran successfully".
-const exitCodeOrphan = 2
-
-// exitFunc is the process-terminating call exitWithCodeAfterJSON uses to
-// signal a non-zero exit code.  Defaulting to os.Exit keeps production
-// behaviour unchanged; tests assign a panic-based stub via
-// SetExitFuncForTest so they can recover and inspect the requested code.
+// emitJSON writes v as the standard success envelope on stdout.
 //
-// Made a var (not a const-like reference) so the assignment from tests
-// is straightforward and the cost is one indirection per stop/status
-// invocation, which is unmeasurable next to the IPC + JSON encoding the
-// helper just performed.
-var exitFunc = os.Exit
-
-// exitWithCodeAfterJSON serialises v to stdout, optionally writes hint to
-// stderr, and exits with the given non-zero code.  Returns nil when code==0
-// so callers can chain it as `return exitWithCodeAfterJSON(...)`.
+// opts are applied on top of the event family's fixed render options, letting
+// a command attach extras such as `hints` without re-deriving the envelope.
+// Passed last so they run after the ones forced below.
 //
-// The function intentionally does NOT defer log.Close() or any other root
-// teardown — root's defer chain is what we want to skip.  Logs flushed via
-// os.Stderr remain unbuffered.
-func exitWithCodeAfterJSON(cmd *cobra.Command, v interface{}, hint string, code int) error {
-	if err := output.EventPrint(cmd, v); err != nil {
-		// If we can't even print the JSON, fall back to a plain exit-1 path
-		// via cobra so the user sees the encoding error.
-		return err
+// `_notice.update` is suppressed everywhere in the event family: these
+// commands are polled in tight loops by health checks and Agents, so a version
+// banner wedged into every response would be pure noise. This is not
+// overridable: WithoutUpdateNotice always runs first and there is no inverse
+// option, so a caller can never accidentally re-enable the banner.
+func emitJSON(cmd *cobra.Command, v interface{}, opts ...output.Option) error {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return exception.EventInternalError.With("encode event output: %v", err)
 	}
-	if hint != "" {
-		output.EventStderr(cmd, "%s", hint)
-	}
-	if code == 0 {
-		return nil
-	}
-	// Suppress cobra's "Error:" preamble — we've already emitted structured
-	// output the consumer cares about.
-	cmd.SilenceErrors = true
-	cmd.SilenceUsage = true
-	exitFunc(code)
-	return nil // unreachable in production; tests' replacement panics so
-	// this `return` is similarly unreachable under test.
+	all := make([]output.Option, 0, len(opts)+1)
+	all = append(all, output.WithoutUpdateNotice())
+	all = append(all, opts...)
+	output.FormatPrint(cmd, "success", string(data), all...)
+	return nil
+}
+
+// emitUnhealthy renders a non-zero-exit outcome: the command ran fine but the
+// bus needs operator action.
+//
+// It returns (rather than prints) an *exception.TmeetError so cmd/root.go owns
+// the rendering — stderr failure envelope (with the structured payload intact
+// under `data`) plus the process exit code. message is the actionable one-liner
+// an Agent reads first; data carries the full buses[] / results[] shape.
+func emitUnhealthy(message string, data interface{}) error {
+	return exception.EventBusUnhealthyError.
+		WithData(data).
+		WithExitCode(2).
+		// With returns `error`; it is last so the chain above stays concrete.
+		With("%s", message)
 }

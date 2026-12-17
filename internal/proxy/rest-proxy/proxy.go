@@ -3,6 +3,7 @@ package rest_proxy
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"net/http"
@@ -27,8 +28,7 @@ const (
 // ProxyRsp is the proxy response.
 type ProxyRsp struct {
 	Message string `json:"message,omitempty"`
-	Data    string `json:"data,omitempty"`     // Response data
-	TraceId string `json:"trace_id,omitempty"` // Response trace_id
+	Data    string `json:"data,omitempty"` // Response data
 }
 
 // ProxyError is the proxy error.
@@ -52,10 +52,16 @@ func RequestProxy(ctx context.Context, method string, tmeet *internal.Tmeet, req
 
 	var rsp *ProxyRsp
 	opts := retry.DefaultOptions
-	// Stop retrying immediately on token expiry or non-retryable business errors to avoid pointless retries.
+	// Only network errors are retried. requestProxy returns exactly two other
+	// error kinds: *ServerBusinessError for any non-200 backend response, and
+	// TokenExpiredError for an expired/invalid token. Both are terminal, so
+	// write operations are never silently replayed.
 	opts.RetryIf = func(err error) bool {
-		return !exception.Is(err, exception.TokenExpiredError) &&
-			!exception.Is(err, exception.NotRetryRequestError)
+		var serverErr *exception.ServerBusinessError
+		if errors.As(err, &serverErr) {
+			return false
+		}
+		return !exception.Is(err, exception.TokenExpiredError)
 	}
 
 	err := retry.Do(ctx, func(ctx context.Context) error {
@@ -95,16 +101,13 @@ func requestProxy(ctx context.Context, method string, tmeet *internal.Tmeet, req
 
 	rsp, err := doRequest(ctx, method, tmeet, req, opts)
 	if err != nil {
+		log.Errorf(ctx, "request proxy err: %v", err)
 		return nil, exception.NetworkError
 	}
 	if rsp.StatusCode == http.StatusRequestTimeout ||
 		rsp.StatusCode == http.StatusGatewayTimeout {
+		log.Errorf(ctx, "request timeout or gateway timeout, status code: %d", rsp.StatusCode)
 		return nil, exception.NetworkError
-	}
-
-	var traceId string
-	if rsp.Header != nil {
-		traceId = rsp.Header.Get("X-TC-Trace")
 	}
 
 	// Non-200 status code always indicates an error.
@@ -118,13 +121,26 @@ func requestProxy(ctx context.Context, method string, tmeet *internal.Tmeet, req
 			}
 		}
 
-		return nil, exception.NotRetryRequestError.With(
-			"request failed, http status:%d, business err: %s, trace:%s", rsp.StatusCode, string(rsp.RawBody), traceId)
+		// Structured business error: code and message come straight from
+		// error_info. No fallback to the legacy error_code, and no payload:
+		// whatever the backend said is exactly what the envelope renders.
+		bizErr := &exception.ServerBusinessError{}
+		if proxyError.ErrorInfo != nil {
+			bizErr.Code = int(proxyError.ErrorInfo.NewErrorCode)
+			bizErr.Message = proxyError.ErrorInfo.ErrorMessage
+		}
+		if bizErr.Message == "" {
+			bizErr.Message = fmt.Sprintf("request failed, http status:%d", rsp.StatusCode)
+		}
+
+		log.Errorf(ctx, "restapi business err: code=%d status=%d body=%s",
+			bizErr.Code, rsp.StatusCode, string(rsp.RawBody))
+
+		return nil, bizErr
 	}
 
 	return &ProxyRsp{
 		Data:    string(rsp.RawBody),
-		TraceId: traceId,
 		Message: Success,
 	}, nil
 }
@@ -168,13 +184,17 @@ func authenticator(openId, accessToken string) thttp.RequestOptionFunc {
 func header(ctx context.Context, openId, machineId, version,
 	os, agent, model, cmdPath, apiCmd string) thttp.RequestOptionFunc {
 	x := http.Header{}
+	traceId := log.TraceID(ctx)
 	x.Set("Tmeet-Unique-ID", common.BuildUniqueID(openId, machineId))
 	x.Set("Tmeet-Device-Info", fmt.Sprintf("%s;%s;%s", os, agent, model))
 	x.Set("Tmeet-Open-Source", OpenSourceCLI)
 	x.Set("Tmeet-Cli-Ver", version)
-	x.Set("Tmeet-Trace", fmt.Sprintf("%s;%s", cmdPath, ctx.Value(log.CtxTraceIDKey)))
+	x.Set("Tmeet-Trace", fmt.Sprintf("%s;%s", cmdPath, traceId))
 	if apiCmd != "" {
 		x.Set("Tmeet-Cli-Name", apiCmd)
+	}
+	if traceId != "" {
+		x.Set("trace-id", traceId)
 	}
 	return thttp.WithRequestHeader(x)
 }

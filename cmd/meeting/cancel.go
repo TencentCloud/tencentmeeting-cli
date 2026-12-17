@@ -5,6 +5,7 @@ import (
 	"tmeet/internal"
 	"tmeet/internal/cmdutil"
 	middleWare "tmeet/internal/cmdutil/middleware"
+	"tmeet/internal/cmdutil/readback"
 	"tmeet/internal/core/thttp"
 	"tmeet/internal/output"
 	restProxy "tmeet/internal/proxy/rest-proxy"
@@ -67,6 +68,21 @@ func (o *CancelOptions) Run(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data)
+	// Read-after-write: after a successful cancel, fetch the meeting so the
+	// agent sees the post-cancel state (status becomes cancelled) without a
+	// follow-up `meeting get`. On success `data` is the detail payload
+	// (converted like `meeting get`) plus a hint; on failure the original
+	// write response is printed as-is.
+	readback.Do(readback.Context(cmd), o.tmeet, rsp.Message, rsp.Data, nil,
+		meetingReadBackReader(func() string { return o.MeetingID }), func(r readback.Result) {
+			if r.Ok {
+				output.FormatPrint(cmd, r.Message, r.ReadData,
+					output.WithConvert(meetingDetailConvertMap()),
+					output.WithHints(func(string) []string { return r.Hints }))
+				return
+			}
+			output.FormatPrint(cmd, r.Message, r.WriteData,
+				output.WithHints(func(string) []string { return r.Hints }))
+		})
 	return nil
 }

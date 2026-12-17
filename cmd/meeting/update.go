@@ -315,17 +315,16 @@ func (o *UpdateOptions) Run(cmd *cobra.Command, args []string) error {
 	// agent sees the post-write state without a follow-up `meeting get`.
 	// On success `data` is the detail payload (converted like `meeting get`)
 	// plus a hint; on failure the original write response is printed as-is.
-	readback.Do(readback.Context(cmd), o.tmeet, rsp.TraceId, rsp.Message, rsp.Data, o.Hints(rsp.Data),
-		meetingReadBackReader(func() string { return o.MeetingID }),
-		func(r readback.Result) {
+	readback.Do(readback.Context(cmd), o.tmeet, rsp.Message, rsp.Data, o.Hints(rsp.Data),
+		meetingReadBackReader(func() string { return o.MeetingID }), func(r readback.Result) {
 			hints := r.Hints
 			if r.Ok {
-				output.FormatPrint(cmd, r.TraceID, r.Message, r.ReadData,
+				output.FormatPrint(cmd, r.Message, r.ReadData,
 					output.WithConvert(meetingDetailConvertMap()),
 					output.WithHints(func(string) []string { return hints }))
 				return
 			}
-			output.FormatPrint(cmd, r.TraceID, r.Message, r.WriteData,
+			output.FormatPrint(cmd, r.Message, r.WriteData,
 				output.WithConvert(convertMap),
 				output.WithHints(func(string) []string { return hints }))
 		})

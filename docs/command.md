@@ -4,6 +4,29 @@
 
 ---
 
+## 响应信封
+
+除 `event consume` 与 `auth login` / `auth status` 外，所有命令的成功与失败输出使用同一结构：
+
+```json
+{"ok":true,"code":0,"trace_id":"<32位hex>","message":"success","data":{...}}
+```
+
+| 字段 | 说明 |
+|------|------|
+| `ok` | `true` 成功，`false` 失败；`code` 为 `0` 当且仅当 `ok` 为 `true` |
+| `code` | 失败码：客户端码（`1000` 参数错误、`1004` 未登录、`1008` 未知错误等）或服务端业务码（如 `101009003`） |
+| `trace_id` | 本次调用的链路 ID，与请求头 `trace-id` 一致 |
+| `message` | 结果说明，失败时可直接展示给用户 |
+| `data` | 业务数据；服务端业务失败时不携带 |
+| `hints` | 附加提示；部分成功时逐项列出失败的子操作 |
+
+**输出流向**：成功信封写 stdout；失败信封写 stderr，stdout 为空，进程退出码非零。服务端业务失败的 `code` 原样取自后端 `error_info.new_error_code`，不做客户端二次映射。
+
+`--compact` 只影响成功信封的 `data` 裁剪，失败信封始终保留 `message`。
+
+---
+
 ### auth — 授权管理
 
 #### `auth login`
@@ -135,17 +158,19 @@ tmeet meeting create \
 
 #### `meeting get` — 查询会议详情
 
-`--meeting-id` 和 `--meeting-code` 二选一，`--meeting-id` 优先级更高。
+`--meeting-id`、`--meeting-code`、`--meeting-link` 三选一，优先级为 `--meeting-id` > `--meeting-code` > `--meeting-link`。
 
 ```bash
 tmeet meeting get --meeting-id <会议ID>
 tmeet meeting get --meeting-code <会议码>
+tmeet meeting get --meeting-link <会议链接>
 ```
 
 | 参数 | 类型 | 必填 | 说明 |
 |------|------|:----:|------|
-| `--meeting-id` | string | 二选一 | 会议 ID（优先级高于会议码） |
-| `--meeting-code` | string | 二选一 | 会议码 |
+| `--meeting-id` | string | 三选一 | 会议 ID（三者中优先级最高） |
+| `--meeting-code` | string | 三选一 | 会议码 |
+| `--meeting-link` | string | 三选一 | 会议链接（短链接）；**不可与 `--sub-meeting-id` 同时使用** |
 | `--sub-meeting-id` | string | — | 周期性会议子会议 ID；传入后仅返回该场子会议对应时间范围内的录制与元宝纪要；若该 ID 在会议中不存在，自动降级为整场会议查询 |
 
 **示例：**
@@ -153,6 +178,7 @@ tmeet meeting get --meeting-code <会议码>
 ```bash
 tmeet meeting get --meeting-id "6953553464429888300"
 tmeet meeting get --meeting-code "931945029"
+tmeet meeting get --meeting-link "https://meeting.tencent.com/dm/xxxxxxxx"
 
 # 周期性会议：只看某一场子会议的录制与纪要
 tmeet meeting get \
@@ -345,7 +371,6 @@ tmeet meeting list-ended [选项]
 | `--end` | string | — | — | 查询结束时间，ISO 8601，如 `2026-03-12T15:00+08:00` |
 | `--page-token` | string | — | — | 分页游标，从上一次响应中返回的 `next_page_token` 获取，首页不传 |
 | `--page-size` | int | — | `30` | 每页大小，默认 30，最大 30 |
-| `--page` | int | — | — | ⚠️ **已弃用**：页码（从 1 开始），请改用 `--page-token` |
 
 **示例：**
 
@@ -360,6 +385,35 @@ tmeet meeting list-ended \
   --start "2026-04-01T00:00+08:00" \
   --end "2026-04-30T23:59+08:00" \
   --page-token "<next_page_token>" --page-size 30
+```
+
+---
+
+#### `meeting list-add` — 把会议加入我的会议列表
+
+把一场**已存在的**会议加入当前用户的会议列表（收藏）。会议已创建、但不在自己的会议列表里时使用；不会新建会议，也不会改变会议本身的任何设置。
+
+```bash
+tmeet meeting list-add --meeting-code <会议码> [--password <密码>]
+tmeet meeting list-add --meeting-link <会议链接> [--password <密码>]
+```
+
+| 参数 | 类型 | 必填 | 说明 |
+|------|------|:----:|------|
+| `--meeting-code` | string | 二选一 | 会议码；**与 `--meeting-link` 互斥** |
+| `--meeting-link` | string | 二选一 | 会议链接（短链接）；**与 `--meeting-code` 互斥** |
+| `--password` | string | — | 会议密码，会议设置了密码时必填 |
+
+**示例：**
+
+```bash
+# 通过会议码加入会议列表
+tmeet meeting list-add --meeting-code "931945029"
+
+# 通过会议链接加入，会议有密码时一并传入
+tmeet meeting list-add \
+  --meeting-link "https://meeting.tencent.com/dm/xxxxxxxx" \
+  --password "123456"
 ```
 
 ---
@@ -418,7 +472,6 @@ tmeet meeting invitees-list --meeting-id <会议ID> [选项]
 | `--meeting-id` | string | ✅ | — | 会议 ID |
 | `--page-token` | string | — | — | 分页游标，从上一次响应中返回的 `next_page_token` 获取，首页不传 |
 | `--page-size` | int | — | `30` | 每页大小，默认 30，最大 30 |
-| `--pos` | int | — | — | ⚠️ **已弃用**：分页起始位置值，请改用 `--page-token` |
 
 **示例：**
 
@@ -675,8 +728,6 @@ tmeet record content --action timeline --record-file-id "file_abc123" --lang zh
 
 `record access` 用于查询录制的访问相关信息，通过 `--action` 指定具体能力：`address`（播放地址）/ `sharing`（分享设置，含参会人/受邀人可查看范围）/ `members`（已授权成员列表）/ `settings`（智能录制配置）/ `participant-permission`（参会人和受邀人查看权限）。
 
-> **「参会人/受邀人能看到什么、能不能看逐字稿」用 `--action sharing`**：读响应 `current.participants_invitees_scope`，其文案（如「可查看整场会议的逐字稿」「可查看参会期间的逐字稿」）原样转述，不要改写。`record access` 只有 `address / sharing / members / settings` 四个 action，不存在 `participant-permission`，勿臆造。
-
 ```bash
 tmeet record access --action <address|sharing|members|settings|participant-permission> [选项]
 ```
@@ -726,10 +777,10 @@ tmeet record access --action participant-permission --meeting-record-id "record_
 
 通过 `--action` 选择两个**互相独立**的操作，两组参数不可混用，否则报错：
 
-| `--action` | 说明 | 底层接口 |
-|------|------|------|
-| `sharing`（默认） | 提交分享配置变更与授权成员增删；一次调用可组合三类子操作 | `SetRecordPermissionConfigMcp` / `BatchAddGrantUsers` / `BatchRemoveGrantUsers` |
-| `participant-permission` | 设置参会人和受邀人查看权限 | `SetParticipantPermissionMcp` |
+| `--action` | 说明 |
+|------|------|
+| `sharing`（默认） | 提交分享配置变更与授权成员增删；一次调用可组合三类子操作 |
+| `participant-permission` | 设置参会人和受邀人查看权限 |
 
 `--action` 默认 `sharing`，因此原有不带 `--action` 的调用行为不变。`sharing` 单次调用可同时组合以下三类操作，至少提供其中一类，否则报错：分享配置变更（任意分享配置 flag）、批量添加成员（`--add-members`）、批量移除成员（`--remove-members`）。
 
@@ -988,8 +1039,6 @@ tmeet report participants --meeting-id <会议ID> [选项]
 | `--end` | string | — | —     | 查询结束时间，ISO 8601，如 `2026-03-12T14:00+08:00` |
 | `--page-token` | string | — | —     | 分页游标，从上一次响应中返回的 `next_page_token` 获取，首页不传  |
 | `--page-size` | int | — | `100` | 每页大小，默认 100，最大 100                         |
-| `--pos` | int | — | —     | ⚠️ **已弃用**：分页起始位置值，请改用 `--page-token`      |
-| `--size` | int | — | —     | ⚠️ **已弃用**：每页条数，请改用 `--page-size`          |
 
 **示例：**
 
@@ -1019,7 +1068,6 @@ tmeet report waiting-room-log --meeting-id <会议ID> [选项]
 | `--meeting-id` | string | ✅ | —     | 会议 ID                                     |
 | `--page-token` | string | — | —     | 分页游标，从上一次响应中返回的 `next_page_token` 获取，首页不传 |
 | `--page-size` | int | — | `100` | 每页大小，默认 100，最大 100                        |
-| `--page` | int | — | —     | ⚠️ **已弃用**：页码，请改用 `--page-token`          |
 
 **示例：**
 
@@ -1501,6 +1549,8 @@ tmeet app set --homepage "https://example.com" --layout-style wide_sidebar --sdk
 
 事件以 NDJSON（每行一个 JSON 对象）方式写入 **stdout**；连接握手、source 状态、丢弃告警等控制面诊断信息写入 **stderr**；适合直接被 Agent 或脚本通过管道消费。
 
+> **输出信封**：`event list` / `schema` / `status` / `stop` 这类一次性命令与其他命令一样输出统一信封 `{ok, code, trace_id, message, data}`（原有 payload 位于 `data`；`event list` 的 `data` 是数组），且不附加 `_notice`。只有 `event consume` 因是长驻流式输出而例外（NDJSON，无信封）。
+
 **通用约定：**
 
 - **stdout / stderr 分离**：业务事件只写 stdout（NDJSON），所有诊断 / 状态 / 告警仅写 stderr。
@@ -1521,7 +1571,8 @@ tmeet app set --homepage "https://example.com" --layout-style wide_sidebar --sdk
 - **退出码约定**：
   - `0` — 正常退出（达到 `--max-events` / `--timeout` / 收到 SIGINT/SIGTERM / bus 主动关闭）。
   - `1` — 致命错误（Hello 被拒、未知 EventKey、IO 错误、订阅失败等）。
-  - `2` — 仅 `event status --fail-on-orphan` 与 `event stop` 在 `refused` / `errored` 状态时返回，便于健康检查脚本分支处理。
+  - `2` — 仅 `event status --fail-on-orphan` 与 `event stop` 在 `refused` / `errored` 状态时返回，便于健康检查脚本分支处理。此时**输出走 stderr**（失败信封 `ok:false`），但结构化 `data` 仍完整保留（`status` 为 `buses[]`、`stop` 为 `results[]`），stdout 为空。
+  - `3` — 进程崩溃（panic 被兜底捕获），与业务退出码区分。
 
 > `event _bus` 为隐藏子命令（由 `event consume` 自动拉起），不建议人工调用。
 
@@ -1529,7 +1580,7 @@ tmeet app set --homepage "https://example.com" --layout-style wide_sidebar --sdk
 
 #### `event list` — 列出可订阅的 EventKey
 
-列出当前 CLI 编译时内置的全部 EventKey，输出为按 `(domain, key)` 排序的 JSON 数组。
+列出当前 CLI 编译时内置的全部 EventKey，输出 `data` 为按 `(domain, key)` 排序的 JSON 数组（统一信封内，`jq '.data[]'` 取列表）。
 
 > 该命令读取本地内置注册表，**不依赖登录**，也不发起任何远程调用。
 

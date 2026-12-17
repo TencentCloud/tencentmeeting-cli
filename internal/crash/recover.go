@@ -3,18 +3,23 @@ package crash
 import (
 	"context"
 	"fmt"
-	"os"
 	"runtime"
 	"runtime/debug"
 	"tmeet/internal"
 	"tmeet/internal/exception"
+	"tmeet/internal/log"
+	"tmeet/internal/output"
 )
 
 // PanicExitCode is the process exit code used when the CLI is terminated
-// by an uncaught panic. It is intentionally distinct from the exit code
-// used for regular business failures (which is 1) so that operators can
-// distinguish crashes from expected errors via the exit code alone.
-const PanicExitCode = 2
+// by an uncaught panic. It is intentionally distinct from every other exit
+// code the CLI produces so that operators can distinguish crashes from
+// expected outcomes via the exit code alone:
+//
+//	1  regular business failure
+//	2  command ran fine but reported an unhealthy state (event status / stop)
+//	3  crash (this constant)
+const PanicExitCode = 3
 
 // maxCrashStackLen caps the length (in bytes) of the crash_stack field
 // reported to the server. Anything beyond this is truncated to avoid
@@ -61,6 +66,6 @@ func RecoverAndReport(ctx context.Context, tmeet *internal.Tmeet, r any) (exitCo
 	}
 	Report(ctx, tmeet, exception.ClientCodePanic, crashStack)
 
-	_, _ = fmt.Fprintf(os.Stderr, "Error: tmeet crashed: %v\n", r)
+	output.FormatFatal(fmt.Errorf("tmeet crashed: %v", r), exception.ClientCodePanic, log.TraceID(ctx))
 	return PanicExitCode, true
 }

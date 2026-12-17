@@ -756,8 +756,6 @@ func registerSmartTranscripts() {
 // routed through the RawEvent pipeline (which only carries
 // event/trace_id/payload):
 //
-//	payload[].job_id                             minutes job ID
-//	payload[].result                             1:success 2:failure
 //	payload[].operate_time                       event operation timestamp (ms)
 //	payload[].recording_files[].record_file_id   recording file ID
 //	payload[].recording_files[].lang             recording file language
@@ -789,10 +787,8 @@ func registerSmartMinutes() {
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["job_id", "result", "meeting_info"],
+        "required": ["operate_time", "recording_files", "meeting_info"],
         "properties": {
-          "job_id": { "type": "string", "description": "纪要任务 ID" },
-          "result": { "type": "integer", "description": "1:成功 2:失败" },
           "operate_time": { "type": "integer", "description": "毫秒级别事件操作时间戳" },
           "recording_files": {
             "type": "array",

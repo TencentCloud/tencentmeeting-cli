@@ -23,23 +23,23 @@
 
 ```bash
 # 修改会议主题
-tmeet meeting update --meeting-id "100000000" --subject "新主题"
+tmeet meeting update --meeting-id "6953553464429888300" --subject "新主题"
 
 # 修改时间
 tmeet meeting update \
-  --meeting-id "100000000" \
+  --meeting-id "6953553464429888300" \
   --start "2026-04-10T15:00:00+08:00" \
   --end "2026-04-10T16:00:00+08:00"
 
 # 修改入会限制并开启等候室
 tmeet meeting update \
-  --meeting-id "100000000" \
+  --meeting-id "6953553464429888300" \
   --join-type 3 \
   --waiting-room
 
 # 修改周期规则（必须传 --meeting-type 1）
 tmeet meeting update \
-  --meeting-id "100000000" \
+  --meeting-id "6953553464429888300" \
   --meeting-type 1 \
   --subject "每周站会（新主题）" \
   --recurring-type 2 \
@@ -48,64 +48,64 @@ tmeet meeting update \
 
 # 只修改周期性会议中的某一场子会议时间（不修改周期规则）
 tmeet meeting update \
-  --meeting-id "100000000" \
+  --meeting-id "6953553464429888300" \
   --meeting-type 1 \
-  --sub-meeting-id "200000001" \
+  --sub-meeting-id "6953553464429888301" \
   --start "2026-04-17T10:00:00+08:00" \
   --end "2026-04-17T11:00:00+08:00"
 
 # 在原邀请列表上追加成员
 tmeet meeting update \
-  --meeting-id "100000000" \
+  --meeting-id "6953553464429888300" \
   --invitees "open_id4,open_id5" \
   --invitees-type add
 
 # 从原邀请列表移除指定成员
 tmeet meeting update \
-  --meeting-id "100000000" \
+  --meeting-id "6953553464429888300" \
   --invitees "open_id1" \
   --invitees-type remove
 
 # 整体覆盖邀请列表
 tmeet meeting update \
-  --meeting-id "100000000" \
+  --meeting-id "6953553464429888300" \
   --invitees "open_id1,open_id2,open_id3" \
   --invitees-type replace
 
 # 显式关闭音频水印 / 自动文字逐字稿（注意必须使用 = 形式传 false）
 tmeet meeting update \
-  --meeting-id "100000000" \
+  --meeting-id "6953553464429888300" \
   --audio-watermark=false \
   --auto-asr=false
 
 # 允许参会成员会后查看参会期间的逐字稿
 tmeet meeting update \
-  --meeting-id "100000000" \
+  --meeting-id "6953553464429888300" \
   --allow-after-meeting-view
 
 # 替换会议描述文本
 tmeet meeting update \
-  --meeting-id "100000000" \
+  --meeting-id "6953553464429888300" \
   --description "新的会议描述"
 
 # 清空描述文本（显式空串，与「不传」语义不同）
 tmeet meeting update \
-  --meeting-id "100000000" \
+  --meeting-id "6953553464429888300" \
   --description ""
 
 # 追加本地附件（在现有附件之上合并）
 tmeet meeting update \
-  --meeting-id "100000000" \
+  --meeting-id "6953553464429888300" \
   --attachment-add "./补充材料.pdf"
 
 # 按 file_id 移除指定附件（需先 meeting get 查到 description.attachments[].file_id）
 tmeet meeting update \
-  --meeting-id "100000000" \
+  --meeting-id "6953553464429888300" \
   --attachment-remove "fid_xxx,fid_yyy"
 
 # 清空全部附件（与 --attachment-add / --attachment-remove 互斥）
 tmeet meeting update \
-  --meeting-id "100000000" \
+  --meeting-id "6953553464429888300" \
   --attachment-clear
 ```
 

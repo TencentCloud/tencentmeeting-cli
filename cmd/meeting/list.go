@@ -58,13 +58,18 @@ func (o *ListOptions) Run(cmd *cobra.Command, args []string) error {
 
 	// page handler
 	// special page-size max，not 30
-	pageSize, err := cmdutil.ClampingPageSize(cmd, o.PageSize, 20)
+	pageSize, pageSizeHint, err := cmdutil.ClampingPageSize(o.PageSize, 20)
 	if err != nil {
 		return err
 	}
 	queryParams.Set("page_size", strconv.Itoa(pageSize))
 	queryParams.Set("page_token", o.PageToken)
 	queryParams.Set("page_type", strconv.Itoa(cmdutil.PageTypeToken))
+
+	var hints []string
+	if pageSizeHint != "" {
+		hints = append(hints, pageSizeHint)
+	}
 
 	// Filter meeting_info_list by the requested start/end time range.
 	var filterStart, filterEnd int64
@@ -111,25 +116,27 @@ func (o *ListOptions) Run(cmd *cobra.Command, args []string) error {
 	rsp.Data = string(enrichMeetingsWithMinutes(cmd.Context(), o.tmeet, []byte(rsp.Data), "meeting_info_list", false))
 
 	convertMap := map[string]utils.FieldConverter{
-		"start_time":                        utils.TimestampConverter,
-		"end_time":                          utils.TimestampConverter,
-		"meeting_info_list.status":          utils.MeetingStatusConverter,
-		"meeting_type":                      utils.MeetingTypeConverter,
-		"recurring_type":                    utils.MeetingRecurringTypeConverter,
-		"until_date":                        utils.TimestampConverter,
-		"until_type":                        utils.MeetingRecurringUntilTypeConverter,
-		"join_meeting_role":                 utils.MeetingUserJoinRoleConverter,
-		"only_user_join_type":               utils.MeetingJoinTypeConverter,
-		"is_show_all_sub_meetings":          utils.ShowAllSubMeetingsConverter,
-		"media_start_time":                  utils.TimestampConverter,       // recording start time
-		"duration":                          utils.DurationSecondsConverter, // recording duration (seconds -> HH:MM:SS)
-		"meeting_info_list.records.subject": utils.Base64DecodeConverter,    // recording subject (base64 -> plain text)
+		"start_time":                         utils.TimestampConverter,
+		"end_time":                           utils.TimestampConverter,
+		"meeting_info_list.status":           utils.MeetingStatusConverter,
+		"meeting_type":                       utils.MeetingTypeConverter,
+		"recurring_type":                     utils.MeetingRecurringTypeConverter,
+		"until_date":                         utils.TimestampConverter,
+		"until_type":                         utils.MeetingRecurringUntilTypeConverter,
+		"join_meeting_role":                  utils.MeetingUserJoinRoleConverter,
+		"only_user_join_type":                utils.MeetingJoinTypeConverter,
+		"is_show_all_sub_meetings":           utils.ShowAllSubMeetingsConverter,
+		"media_start_time":                   utils.TimestampConverter,       // recording start time
+		"duration":                           utils.DurationSecondsConverter, // recording duration (seconds -> HH:MM:SS)
+		"meeting_info_list.creator_nickname": utils.Base64DecodeConverter,
+		"meeting_info_list.records.subject":  utils.Base64DecodeConverter, // recording subject (base64 -> plain text)
 		"meeting_info_list.description.attachments.expire_time": utils.TimestampConverter,
 		"meeting_info_list.description.attachments.upload_time": utils.TimestampConverter,
 		"meeting_info_list.description.attachments.type":        utils.MeetingAttachmentTypeConverter,
 	}
-	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data,
+	output.FormatPrint(cmd, rsp.Message, rsp.Data,
 		output.WithCompact(compactFieldsWithAllEnrichments(cmd.Context())),
-		output.WithConvert(convertMap))
+		output.WithConvert(convertMap),
+		output.WithHints(func(string) []string { return hints }))
 	return nil
 }

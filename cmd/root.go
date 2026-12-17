@@ -14,6 +14,7 @@ import (
 	"tmeet/cmd/tshoot"
 	"tmeet/cmd/update"
 	"tmeet/internal"
+	"tmeet/internal/cmdutil"
 	"tmeet/internal/cmdutil/flagutil"
 	"tmeet/internal/common"
 	"tmeet/internal/config"
@@ -31,6 +32,9 @@ import (
 // Version 由构建时通过 ldflags 注入，例如：
 // go build -ldflags "-X tmeet/cmd.Version=v1.0.0" .
 var Version = "dev"
+
+// rootOutputFormat backs the global --format flag. It is a package-level
+var rootOutputFormat = cmdutil.FormatJSON
 
 // Execute adds all child commands to the root command and sets flags appropriately.
 func Execute() (exitCode int) {
@@ -103,7 +107,8 @@ func Execute() (exitCode int) {
 			injectCmdPathIntoTmeet(tmeet, cmd)
 			return preCheck(cmd, args)
 		},
-		SilenceUsage: true,
+		SilenceUsage:  true,
+		SilenceErrors: true,
 	}
 	rootCmd.SetContext(tmeet.TCtx)
 	tmeet.CLIVersion = Version
@@ -112,7 +117,7 @@ func Execute() (exitCode int) {
 	// Supports -V uppercase short flag for version query.
 	rootCmd.Flags().BoolP("version", "V", false, "version for tmeet")
 	// All subcommands inherit the --format flag, supporting json (default, compact) | json-pretty (indented).
-	rootCmd.PersistentFlags().String("format", "json", "output format: json(compact)|json-pretty(indented)")
+	cmdutil.FormatVar(rootCmd.PersistentFlags(), &rootOutputFormat)
 	// All subcommands inherit the --compact flag; when true,
 	// the response packet results print only a few necessary fields.
 	rootCmd.PersistentFlags().Bool("compact", false,
@@ -148,7 +153,8 @@ func Execute() (exitCode int) {
 	err = rootCmd.Execute()
 	if err != nil {
 		log.Errorf(rootCmd.Context(), "execute failed: %v", err)
-		return 1
+		output.FormatError(rootCmd, err)
+		return exception.ExitCodeOf(err)
 	}
 	return 0
 }

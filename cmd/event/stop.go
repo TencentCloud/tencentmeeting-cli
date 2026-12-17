@@ -42,7 +42,6 @@ import (
 	"tmeet/internal/event/busctl"
 	"tmeet/internal/event/transport"
 	"tmeet/internal/exception"
-	"tmeet/internal/output"
 )
 
 // stopOutput is the JSON shape returned to stdout regardless of exit code.
@@ -141,7 +140,7 @@ func (o *StopOptions) Run(cmd *cobra.Command, args []string) error {
 	}
 	if !present {
 		// No bus on disk at all.
-		return emitStop(cmd, stopResult{State: stopStateNoBus}, 0)
+		return emitStop(cmd, stopResult{State: stopStateNoBus}, "")
 	}
 
 	// 2. Branch on state.
@@ -161,7 +160,7 @@ func (o *StopOptions) Run(cmd *cobra.Command, args []string) error {
 				PID:           view.PID,
 				ConsumerCount: view.ConsumerCount,
 				Hint:          "bus is bound to a different user; pass --force to stop it anyway",
-			}, exitCodeOrphan)
+			}, "bus is bound to a different user; pass --force to stop it anyway")
 		}
 		return o.runGracefulRunning(cmd, tr, view)
 
@@ -173,7 +172,7 @@ func (o *StopOptions) Run(cmd *cobra.Command, args []string) error {
 				OpenIDHash: view.OpenIDHash,
 				PID:        view.PID,
 				Hint:       "orphan state on disk; pass --force to scrub bus.pid / bus.meta",
-			}, exitCodeOrphan)
+			}, "orphan state on disk; pass --force to scrub bus.pid / bus.meta")
 		}
 		return o.runForceCleanup(cmd, view, false)
 
@@ -185,7 +184,7 @@ func (o *StopOptions) Run(cmd *cobra.Command, args []string) error {
 			OpenIDHash: view.OpenIDHash,
 			PID:        view.PID,
 			Hint:       "unrecognised bus state; nothing to do",
-		}, exitCodeOrphan)
+		}, "unrecognised bus state; nothing to do")
 	}
 }
 
@@ -207,7 +206,7 @@ func (o *StopOptions) runGracefulRunning(cmd *cobra.Command, tr transport.IPC, v
 			PID:           view.PID,
 			ConsumerCount: view.ConsumerCount,
 			Hint:          "active consumers attached; pass --force to evict them or stop the consumers first",
-		}, exitCodeOrphan)
+		}, "active consumers attached; pass --force to evict them or stop the consumers first")
 	}
 
 	startedAt := time.Now()
@@ -221,7 +220,7 @@ func (o *StopOptions) runGracefulRunning(cmd *cobra.Command, tr transport.IPC, v
 				OpenIDHash: view.OpenIDHash,
 				PID:        view.PID,
 				Hint:       "bus had already exited before stop arrived",
-			}, 0)
+			}, "")
 		}
 		return exception.EventInternalError.With("event stop: send shutdown: %v", err)
 	}
@@ -240,7 +239,7 @@ func (o *StopOptions) runGracefulRunning(cmd *cobra.Command, tr transport.IPC, v
 					ConsumersEvicted: view.ConsumerCount,
 					Forced:           o.Force,
 					ElapsedMs:        time.Since(startedAt).Milliseconds(),
-				}, 0)
+				}, "")
 			}
 		}
 		time.Sleep(pingPollInterval)
@@ -258,7 +257,7 @@ func (o *StopOptions) runGracefulRunning(cmd *cobra.Command, tr transport.IPC, v
 		PID:        view.PID,
 		ElapsedMs:  time.Since(startedAt).Milliseconds(),
 		Hint:       fmt.Sprintf("bus did not exit within %s; pass --force to scrub state", o.Timeout),
-	}, exitCodeOrphan)
+	}, fmt.Sprintf("bus did not exit within %s; pass --force to scrub state", o.Timeout))
 }
 
 // runForceCleanup unlinks bus.pid / bus.meta / bus.sock.  Used when:
@@ -293,7 +292,7 @@ func (o *StopOptions) runForceCleanup(cmd *cobra.Command, view busView, escalate
 			PID:        view.PID,
 			Forced:     true,
 			Hint:       fmt.Sprintf("failed to remove: %v", failed),
-		}, exitCodeOrphan)
+		}, fmt.Sprintf("event stop: failed to remove %v", failed))
 	}
 
 	hint := ""
@@ -308,20 +307,19 @@ func (o *StopOptions) runForceCleanup(cmd *cobra.Command, view busView, escalate
 		Forced:           true,
 		SocketCleaned:    containsString(cleaned, eventruntime.BusSockPath()),
 		Hint:             hint,
-	}, 0)
+	}, "")
 }
 
-// emitStop is the single emit point for all stop output.  Centralising
-// it keeps the JSON shape consistent and makes the exit-code policy
-// auditable in one place: any non-zero `code` goes through
-// exitWithCodeAfterJSON (which os.Exit's after writing JSON), while
-// `code==0` returns nil and lets cobra's defer chain run.
-func emitStop(cmd *cobra.Command, r stopResult, code int) error {
+// emitStop is the single emit point for all stop output. Centralising it keeps
+// the JSON shape consistent and makes the exit-code policy auditable in one
+// place: an empty message means "exit 0, success envelope on stdout"; a
+// non-empty one means "unhealthy outcome, failure envelope on stderr, exit 2".
+func emitStop(cmd *cobra.Command, r stopResult, unhealthyMsg string) error {
 	out := stopOutput{Results: []stopResult{r}}
-	if code != 0 {
-		return exitWithCodeAfterJSON(cmd, out, "", code)
+	if unhealthyMsg != "" {
+		return emitUnhealthy(unhealthyMsg, out)
 	}
-	return output.EventPrint(cmd, out)
+	return emitJSON(cmd, out)
 }
 
 // containsString reports whether haystack contains needle (string slice

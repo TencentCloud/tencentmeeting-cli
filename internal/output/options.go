@@ -13,9 +13,13 @@ type optionsMsg struct {
 	cmd *cobra.Command
 
 	data    string   // output data
-	traceId string   // output traceId
 	message string   // output message
 	hints   []string // output hints
+
+	// dropTraceId asks FormatPrint to omit trace_id from the envelope.
+	// Only --compact sets it, preserving the historical behaviour where a
+	// compact response carried neither trace_id nor message.
+	dropTraceId bool
 
 	// skipUpdateNotice, when true, tells FormatPrint not to append the
 	// `_notice.update` block. Used by `tmeet update get` and related
@@ -51,7 +55,7 @@ func WithCompact(compactFields []string) Option {
 
 		// compact only keep the specified fields
 		// traceId and message are not needed
-		msg.traceId = ""
+		msg.dropTraceId = true
 		msg.message = ""
 
 		msg.data = string(utils.KeepFields([]byte(msg.data), 10, compactFields))
@@ -62,6 +66,16 @@ func WithCompact(compactFields []string) Option {
 func WithConvert(convertFields map[string]utils.FieldConverter) Option {
 	return func(msg *optionsMsg) {
 		msg.data = string(utils.ConvertFields([]byte(msg.data), 10, convertFields))
+	}
+}
+
+// WithRewrite defines the rewrite format.
+func WithRewrite(rules map[string]utils.ObjectRewriter) Option {
+	return func(msg *optionsMsg) {
+		if len(rules) == 0 {
+			return
+		}
+		msg.data = string(utils.RewriteFields([]byte(msg.data), 10, rules))
 	}
 }
 

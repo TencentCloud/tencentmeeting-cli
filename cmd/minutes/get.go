@@ -134,12 +134,17 @@ func (o *GetOptions) runStable(cmd *cobra.Command) error {
 	if pageSize == 0 {
 		pageSize = pageSizeDefaultStable
 	}
-	pageSize, err := cmdutil.ClampingPageSize(cmd, pageSize, pageSizeMaxStable)
+	pageSize, pageSizeHint, err := cmdutil.ClampingPageSize(pageSize, pageSizeMaxStable)
 	if err != nil {
 		return err
 	}
 	queryParams.Set("page_token", o.PageToken)
 	queryParams.Set("page_size", strconv.Itoa(pageSize))
+
+	var hints []string
+	if pageSizeHint != "" {
+		hints = append(hints, pageSizeHint)
+	}
 
 	req := &thttp.Request{
 		ApiURI:      "/v1/mcp/asr/get-minutes-mcp",
@@ -150,8 +155,9 @@ func (o *GetOptions) runStable(cmd *cobra.Command) error {
 		return err
 	}
 
-	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data,
-		output.WithTotalCountLogic())
+	output.FormatPrint(cmd, rsp.Message, rsp.Data,
+		output.WithTotalCountLogic(),
+		output.WithHints(func(string) []string { return hints }))
 	return nil
 }
 
@@ -176,20 +182,23 @@ func (o *GetOptions) runTransient(cmd *cobra.Command) error {
 	if pageSize == 0 {
 		pageSize = pageSizeDefaultTransient
 	}
-	pageSize, err := cmdutil.ClampingPageSize(cmd, pageSize, pageSizeMaxTransient)
+	pageSize, pageSizeHint, err := cmdutil.ClampingPageSize(pageSize, pageSizeMaxTransient)
 	if err != nil {
 		return err
 	}
 
-	return o.fetchAllTransient(cmd, pageSize)
+	return o.fetchAllTransient(cmd, pageSize, pageSizeHint)
 }
 
 // fetchAllTransient fetches all pages of real-time summary minutes and merges them.
-func (o *GetOptions) fetchAllTransient(cmd *cobra.Command, pageSize int) error {
+func (o *GetOptions) fetchAllTransient(cmd *cobra.Command, pageSize int, pageSizeHint string) error {
 	const maxPages = 100
+	var hints []string
+	if pageSizeHint != "" {
+		hints = append(hints, pageSizeHint)
+	}
 	var allItems []map[string]interface{}
 	var minuteID string
-	var lastTraceId string
 	pageToken := o.PageToken
 
 	for i := 0; i < maxPages; i++ {
@@ -197,14 +206,14 @@ func (o *GetOptions) fetchAllTransient(cmd *cobra.Command, pageSize int) error {
 		if err != nil {
 			return err
 		}
-		lastTraceId = rsp.TraceId
 
 		// Parse response to check has_more and collect items
 		var parsed transientMinutesRsp
 		if err := json.Unmarshal([]byte(rsp.Data), &parsed); err != nil {
 			// If parsing fails, just output the raw response
-			output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data,
-				output.WithTotalCountLogic())
+			output.FormatPrint(cmd, rsp.Message, rsp.Data,
+				output.WithTotalCountLogic(),
+				output.WithHints(func(string) []string { return hints }))
 			return nil
 		}
 
@@ -228,8 +237,9 @@ func (o *GetOptions) fetchAllTransient(cmd *cobra.Command, pageSize int) error {
 	}
 	mergedData, _ := json.Marshal(merged)
 
-	output.FormatPrint(cmd, lastTraceId, restProxy.Success, string(mergedData),
-		output.WithTotalCountLogic())
+	output.FormatPrint(cmd, restProxy.Success, string(mergedData),
+		output.WithTotalCountLogic(),
+		output.WithHints(func(string) []string { return hints }))
 	return nil
 }
 

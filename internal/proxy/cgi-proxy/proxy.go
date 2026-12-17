@@ -78,6 +78,7 @@ func doCGIRequest(ctx context.Context, method string, tmeet *internal.Tmeet,
 	req *thttp.Request, extraOpts ...thttp.RequestOptionFunc) (*thttp.Response, error) {
 	opts := append([]thttp.RequestOptionFunc{
 		thttp.WithRequestAuthenticator(thttp.DefaultJsonAuthenticator),
+		traceHeader(ctx),
 	}, extraOpts...)
 
 	var rsp *thttp.Response
@@ -96,6 +97,17 @@ func doCGIRequest(ctx context.Context, method string, tmeet *internal.Tmeet,
 		return nil, exception.NetworkError
 	}
 	return rsp, nil
+}
+
+// traceHeader injects the per-request trace ID into the outgoing headers,
+// mirroring rest-proxy so CGI requests can be correlated end-to-end.
+func traceHeader(ctx context.Context) thttp.RequestOptionFunc {
+	x := http.Header{}
+	traceId := log.TraceID(ctx)
+	if traceId != "" {
+		x.Set("trace-id", traceId)
+	}
+	return thttp.WithRequestHeader(x)
 }
 
 // redactHeader formats an http.Header for logging while redacting

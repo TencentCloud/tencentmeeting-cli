@@ -15,12 +15,12 @@
 ```bash
 # 通过英文逗号分隔传入多个 open_id
 tmeet meeting invitees-add \
-  --meeting-id "100000000" \
+  --meeting-id "6953553464429888300" \
   --invitees "open_id1,open_id2"
 
 # 重复传入 --invitees 参数
 tmeet meeting invitees-add \
-  --meeting-id "100000000" \
+  --meeting-id "6953553464429888300" \
   --invitees "open_id1" \
   --invitees "open_id2"
 ```

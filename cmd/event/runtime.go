@@ -2,12 +2,26 @@
 //
 // It is intentionally thin: each subcommand is a small file (list.go, schema.go,
 // status.go, ...) calling helpers in the runtime sibling package
-// (tmeet/internal/event).  Output is rendered as plain JSON / pretty JSON
-// directly from the command — the global output.FormatPrint envelope
-// (`{trace_id, message, data}`) does not fit the shapes the event family
-// emits (e.g. `event list` returns a top-level JSON array), so this package
-// emits raw structures via output.EventPrint, and informational stderr
-// diagnostics via output.EventStderr.
+// (tmeet/internal/event).
+//
+// Output contract:
+//   - One-shot commands (`list`, `schema`, `status`, `stop`) emit the SAME
+//     {ok, code, trace_id, message, data} envelope as the rest of the CLI, so
+//     an Agent only needs one parser and one success check (`ok`).  Health
+//     outcomes (`status --fail-on-orphan`, `stop` refused/errored) keep that
+//     one contract too: they return an error carrying Data + ExitCode, and
+//     root renders it as a stderr failure envelope with exit code 2 — the
+//     structured payload still rides along under `data`.
+//   - `consume` is the single deliberate exception: it is a long-running
+//     stream, so stdout carries NDJSON — one {"event", "trace_id", "payload"}
+//     record per line — which cannot be expressed as a one-shot envelope.
+//     stderr carries `[event] ...` diagnostics that stay grep-able.
+//   - `_bus` is a hidden daemon with no stdout contract at all; it logs to
+//     BusDir/logs/.
+//
+// `_notice.update` is suppressed across the whole family (WithoutUpdateNotice):
+// these commands are polled in tight loops, so a version banner on every
+// response would be pure noise.
 package event
 
 import (

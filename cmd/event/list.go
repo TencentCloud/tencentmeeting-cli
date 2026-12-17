@@ -20,8 +20,12 @@ type ListOptions struct {
 // newListCmd implements `tmeet event list [--domain <name>]`.
 //
 // Output contract:
-//   - stdout: a JSON array of {key, domain, description}, sorted by (domain, key)
-//   - stderr: one informational line pointing at `event schema <key>`
+//   - stdout: the standard {ok, code, trace_id, message, data, hints} envelope,
+//     whose `data` is a JSON array of {key, domain, description} sorted by
+//     (domain, key); no `_notice.update` is appended. The pointer at
+//     `event schema <key>` travels in `hints`, not on stderr, so an Agent
+//     consuming the envelope needs no second channel.
+//   - stderr: empty on success
 //   - exit codes: 0 always, except invalid --domain => 1 (with KnownDomains hint)
 //
 // Annotated as skipPreCheck so it works for users that have not yet logged in:
@@ -33,9 +37,9 @@ func newListCmd(tmeet *internal.Tmeet) *cobra.Command {
 		Short: "List built-in EventKeys",
 		Long: `List all EventKeys this tmeet build can subscribe to.
 
-Output is a JSON array (one entry per EventKey) on stdout; an informational
-hint is written to stderr.  Use --domain to narrow the list, and --format
-json-pretty for an indented view.`,
+Output is the standard JSON envelope on stdout, with the array of EventKeys
+under "data" and a pointer at "event schema <key>" under "hints".  Use --domain
+to narrow the list, and --format json-pretty for an indented view.`,
 		Annotations: map[string]string{"skipPreCheck": "true"},
 		Args:        cobra.NoArgs,
 		RunE:        opts.Run,
@@ -56,15 +60,14 @@ func (o *ListOptions) Run(cmd *cobra.Command, args []string) error {
 	}
 	items := eventruntime.ListKeys(o.Domain)
 	if items == nil {
-		// Ensure stdout is "[]" instead of "null" when the registry is empty
-		// or the filter excludes every key — friendlier for jq.
+		// Ensure data renders as "[]" instead of "null" when the registry is
+		// empty or the filter excludes every key — friendlier for jq.
 		items = []eventruntime.EventListItem{}
 	}
-	if err := output.EventPrint(cmd, items); err != nil {
-		return err
-	}
-	output.EventStderr(cmd, "Use 'tmeet event schema <key>' for details.")
-	return nil
+	return emitJSON(cmd, items,
+		output.WithHints(func(string) []string {
+			return []string{"Use 'tmeet event schema <key>' for details."}
+		}))
 }
 
 // containsFold reports whether haystack contains needle, case-insensitive.

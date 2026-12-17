@@ -19,7 +19,6 @@ type WaitingRoomOptions struct {
 	tmeet     *internal.Tmeet
 	MeetingId string // Meeting ID
 	PageSize  int    // Page size
-	Page      int    // Page number, deprecated use PageToken instead
 	PageToken string // Page token
 }
 
@@ -38,13 +37,10 @@ func newWaitingRoomCmd(tmeet *internal.Tmeet) *cobra.Command {
 
 	cmd.Flags().StringVar(&opts.MeetingId, "meeting-id", "", "meeting id (required)")
 	cmd.Flags().IntVar(&opts.PageSize, "page-size", 100, "page size, default 100, max 100")
-	cmd.Flags().IntVar(&opts.Page, "page", 0, "page number, (deprecated, use --page-token instead)")
 	cmd.Flags().StringVar(&opts.PageToken, "page-token", "", "page token")
 
 	// mark required flags
 	_ = cmd.MarkFlagRequired("meeting-id")
-	// mark deprecated flags
-	_ = cmd.Flags().MarkDeprecated("page", "use --page-token instead")
 
 	return cmd
 }
@@ -54,19 +50,18 @@ func (o *WaitingRoomOptions) Run(cmd *cobra.Command, args []string) error {
 	queryParams.Set("operator_id", o.tmeet.UserConfig.OpenId)
 	queryParams.Set("operator_id_type", "2") // OpenId
 
-	// pagination compatibility
-	pageValue, pageType := cmdutil.ChoosePageOrToken(o.Page, o.PageToken)
-	queryParams.Set("page_type", strconv.Itoa(pageType))
-	if pageType == cmdutil.PageTypeOld {
-		queryParams.Set("page", pageValue)
-	} else {
-		queryParams.Set("page_token", pageValue)
-	}
-	pageSize, err := cmdutil.ClampingPageSize(cmd, o.PageSize, cmdutil.PageSizeMaxReports)
+	queryParams.Set("page_type", strconv.Itoa(cmdutil.PageTypeToken))
+	queryParams.Set("page_token", o.PageToken)
+	pageSize, pageSizeHint, err := cmdutil.ClampingPageSize(o.PageSize, cmdutil.PageSizeMaxReports)
 	if err != nil {
 		return err
 	}
 	queryParams.Set("page_size", strconv.Itoa(pageSize))
+
+	var hints []string
+	if pageSizeHint != "" {
+		hints = append(hints, pageSizeHint)
+	}
 
 	req := &thttp.Request{
 		ApiURI:      "/v1/meeting/{meeting_id}/waiting-room",
@@ -87,8 +82,9 @@ func (o *WaitingRoomOptions) Run(cmd *cobra.Command, args []string) error {
 		"user_name":           utils.Base64DecodeConverter,
 		"subject":             utils.Base64DecodeConverter,
 	}
-	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data,
+	output.FormatPrint(cmd, rsp.Message, rsp.Data,
 		output.WithCompact(middleWare.GetCompactFields(cmd.Context())),
-		output.WithConvert(convertMap))
+		output.WithConvert(convertMap),
+		output.WithHints(func(string) []string { return hints }))
 	return nil
 }

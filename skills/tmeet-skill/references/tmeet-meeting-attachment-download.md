@@ -11,13 +11,13 @@
 ```bash
 # 下载到当前目录，文件名用服务端返回的 file_name
 tmeet meeting attachment-download \
-  --meeting-id "100000000" \
+  --meeting-id "6953553464429888300" \
   --file-id "fid_xxx"
 
 # 指定本地目录（不存在会自动创建），并允许覆盖已有文件
 # 文件名固定使用服务端返回的 file_name
 tmeet meeting attachment-download \
-  --meeting-id "100000000" \
+  --meeting-id "6953553464429888300" \
   --file-id "fid_xxx" \
   --output-dir "./downloads" \
   --overwrite

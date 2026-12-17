@@ -8,7 +8,6 @@ import (
 	"tmeet/internal"
 	eventruntime "tmeet/internal/event"
 	"tmeet/internal/exception"
-	"tmeet/internal/output"
 )
 
 // schemaView is the on-the-wire shape of `event schema <key>`.
@@ -43,8 +42,9 @@ type SchemaOptions struct {
 // newSchemaCmd implements `tmeet event schema <EventKey>`.
 //
 // Output contract:
-//   - stdout: a single JSON object with key/domain/jq_root_path/params_schema/
-//     resolved_output_schema; no envelope.
+//   - stdout: the standard {ok, code, trace_id, message, data} envelope,
+//     whose `data` is a single object with key/domain/jq_root_path/
+//     params_schema/resolved_output_schema; no `_notice.update` is appended.
 //   - exit codes: 0 on success; 1 on unknown key (with hint).
 //
 // As with `event list`, this command is a pure local-registry read and is
@@ -56,8 +56,8 @@ func newSchemaCmd(tmeet *internal.Tmeet) *cobra.Command {
 		Short: "Show the contract (params / output schema / jq root) for an EventKey",
 		Long: `Show the full contract for an EventKey: parameter schema (--param keys),
 the JSON Schema of the event payload, and the jq root path used to write
---jq expressions.  Output is a single JSON object on stdout (use --format
-json-pretty for an indented view).`,
+--jq expressions.  Output is the standard JSON envelope on stdout, with the
+contract object under "data" (use --format json-pretty for an indented view).`,
 		Annotations: map[string]string{"skipPreCheck": "true"},
 		// Custom Args validator (instead of cobra.ExactArgs(1)) so that the
 		// "missing EventKey" error mirrors the "unknown EventKey" branch's
@@ -114,5 +114,5 @@ func (o *SchemaOptions) Run(cmd *cobra.Command, args []string) error {
 		// Same rationale as list: emit "{}" instead of "null" for jq friendliness.
 		view.ParamsSchema = map[string]eventruntime.ParamDef{}
 	}
-	return output.EventPrint(cmd, view)
+	return emitJSON(cmd, view)
 }

@@ -111,7 +111,7 @@ func (o *PermissionApplyOptions) run(cmd *cobra.Command, apiURI string) error {
 	if err != nil {
 		return err
 	}
-	output.FormatPrint(cmd, rsp.TraceId, rsp.Message, rsp.Data,
+	output.FormatPrint(cmd, rsp.Message, rsp.Data,
 		output.WithCompact(middleWare.GetCompactFields(cmd.Context())))
 	return nil
 }

@@ -29,7 +29,6 @@ import (
 	"tmeet/internal/event/busctl"
 	"tmeet/internal/event/busdiscover"
 	"tmeet/internal/event/transport"
-	"tmeet/internal/output"
 )
 
 // toLocalRFC3339 renders an internally-stored UTC RFC3339 timestamp string
@@ -144,15 +143,18 @@ func (o *StatusOptions) Run(cmd *cobra.Command, args []string) error {
 		out.Buses = append(out.Buses, view)
 	}
 
-	// --fail-on-orphan triggers exit 2 if any bus is in orphan / stale_owner.
+	// --fail-on-orphan reports an unhealthy bus on stderr with ok=false and exit
+	// code 2; the structured buses[] payload still rides along under `data`, so
+	// nothing an operator needs is lost to the channel switch.
 	if o.FailOnOrphan {
 		for _, b := range out.Buses {
 			if b.State == stateOrphan || b.State == stateStaleOwner {
-				return exitWithCodeAfterJSON(cmd, out, "", exitCodeOrphan)
+				return emitUnhealthy(
+					"bus is not healthy; run 'tmeet event stop --force' to clean up", out)
 			}
 		}
 	}
-	return output.EventPrint(cmd, out)
+	return emitJSON(cmd, out)
 }
 
 // runStatus is a thin shim kept for tests (status_stop_test.go drives the

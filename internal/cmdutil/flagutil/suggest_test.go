@@ -5,8 +5,18 @@ import (
 	"strings"
 	"testing"
 
+	"tmeet/internal/exception"
+
 	"github.com/spf13/cobra"
 )
+
+// codeOf resolves err to the client code an agent would see in the failure
+// envelope, so tests can assert the flag-error contract end to end rather
+// than only on message strings.
+func codeOf(err error) int {
+	code, _ := exception.FromError(err)
+	return code
+}
 
 // buildCmd creates a parent+child pair that mirrors how the real CLI
 // composes flags: the parent carries persistent flags (so the child sees
@@ -177,8 +187,10 @@ func TestSuggestionsFor_CrossCommandIsolation(t *testing.T) {
 }
 
 // WrapUnknownFlag end-to-end: given a pflag-shaped unknown-flag error, the
-// returned error must retain the original message and append the Git-style
-// suggestion block in the same format cobra uses for unknown subcommands.
+// returned error must retain the original message and append the "Did you
+// mean this?" header plus each candidate as " --<name>", all on ONE line
+// separated by single spaces (the renderer was changed from cobra's
+// multi-line/tab-indented layout to a compact single-line form).
 func TestWrapUnknownFlag_AppendsSuggestion(t *testing.T) {
 	cmd := buildCmd(t, []string{"record-file-id", "share-url"}, nil)
 
@@ -191,18 +203,63 @@ func TestWrapUnknownFlag_AppendsSuggestion(t *testing.T) {
 	if !strings.HasPrefix(msg, "unknown flag: --recrod-file-id") {
 		t.Fatalf("original pflag message not preserved as prefix: %q", msg)
 	}
+	if code := codeOf(out); code != exception.ClientCodeInvalidArgs {
+		t.Fatalf("code = %d, want %d", code, exception.ClientCodeInvalidArgs)
+	}
 	if !strings.Contains(msg, "Did you mean this?") {
 		t.Fatalf("missing Did-you-mean header: %q", msg)
 	}
-	if !strings.Contains(msg, "\n\t--record-file-id") {
-		t.Fatalf("expected tab-indented --record-file-id candidate, got: %q", msg)
+	if !strings.Contains(msg, " --record-file-id") {
+		t.Fatalf("expected space-prefixed --record-file-id candidate, got: %q", msg)
+	}
+	// The new renderer must stay single-line: no newline or tab separators.
+	if strings.ContainsAny(msg, "\n\t") {
+		t.Fatalf("expected single-line output, got newline/tab in: %q", msg)
 	}
 }
 
-// Non-matching errors must pass through unchanged. We rely on this to keep
-// exit codes, trace IDs, and log-grep patterns stable for every other pflag
-// failure mode (missing value, bad type, …).
-func TestWrapUnknownFlag_PassesThroughOthers(t *testing.T) {
+// Multiple candidates must each be emitted as " --<name>" on the same line,
+// space-separated, with no newlines or tabs between them.
+func TestWrapUnknownFlag_MultipleCandidatesSingleLine(t *testing.T) {
+	cmd := buildCmd(t, []string{"query", "query-field", "query-filter"}, nil)
+
+	out := WrapUnknownFlag(cmd, errors.New("unknown flag: --query"))
+	if out == nil {
+		t.Fatal("expected wrapped error, got nil")
+	}
+	msg := out.Error()
+
+	if strings.ContainsAny(msg, "\n\t") {
+		t.Fatalf("expected single-line output, got newline/tab in: %q", msg)
+	}
+
+	sug := SuggestionsFor(cmd, "query")
+	if len(sug) == 0 {
+		t.Fatal("precondition failed: no suggestions for --query")
+	}
+	// Rebuild the expected tail from the same source of truth and require an
+	// exact match: "<original> Did you mean this? --a --b ..."
+	var want strings.Builder
+	want.WriteString("unknown flag: --query")
+	want.WriteString(" Did you mean this?")
+	for _, s := range sug {
+		want.WriteString(" --")
+		want.WriteString(s)
+	}
+	if msg != want.String() {
+		t.Fatalf("format mismatch:\n got: %q\nwant: %q", msg, want.String())
+	}
+	if code := codeOf(out); code != exception.ClientCodeInvalidArgs {
+		t.Fatalf("code = %d, want %d", code, exception.ClientCodeInvalidArgs)
+	}
+}
+
+// Non-matching errors keep their original message but are normalized to the
+// invalid-args code. This is what makes every pflag failure mode (missing
+// value, bad type, unknown shorthand, …) report ONE code — 1000 — instead of
+// some falling through to ClientCodeUnknown (1008) purely because pflag
+// happened to build the error with fmt.Errorf rather than exception.*.
+func TestWrapUnknownFlag_NormalizesOthersToInvalidArgs(t *testing.T) {
 	cmd := buildCmd(t, []string{"name"}, nil)
 
 	cases := []error{
@@ -213,8 +270,14 @@ func TestWrapUnknownFlag_PassesThroughOthers(t *testing.T) {
 	for _, orig := range cases {
 		t.Run(orig.Error(), func(t *testing.T) {
 			out := WrapUnknownFlag(cmd, orig)
-			if out == nil || out.Error() != orig.Error() {
-				t.Fatalf("expected passthrough, got %v", out)
+			if out == nil {
+				t.Fatal("expected wrapped error, got nil")
+			}
+			if out.Error() != orig.Error() {
+				t.Fatalf("original message not preserved: %q", out.Error())
+			}
+			if code := codeOf(out); code != exception.ClientCodeInvalidArgs {
+				t.Fatalf("code = %d, want %d", code, exception.ClientCodeInvalidArgs)
 			}
 		})
 	}
@@ -226,14 +289,42 @@ func TestWrapUnknownFlag_PassesThroughOthers(t *testing.T) {
 
 // When no candidate is close enough, WrapUnknownFlag must not fabricate
 // a suggestion block; returning a misleading "did you mean" is strictly
-// worse than the plain pflag message.
-func TestWrapUnknownFlag_NoCandidateLeavesErrorUnchanged(t *testing.T) {
+// worse than the plain pflag message. It still reports the invalid-args code
+// so an agent sees the same code as every other flag typo.
+func TestWrapUnknownFlag_NoCandidateNoSuggestionStillInvalidArgs(t *testing.T) {
 	cmd := buildCmd(t, []string{"name", "limit"}, nil)
 
 	orig := errors.New("unknown flag: --completely-unrelated-token")
 	out := WrapUnknownFlag(cmd, orig)
 	if out.Error() != orig.Error() {
-		t.Fatalf("expected unchanged error, got %q", out.Error())
+		t.Fatalf("expected message unchanged, got %q", out.Error())
+	}
+	if strings.Contains(out.Error(), "Did you mean this?") {
+		t.Fatalf("must not fabricate a suggestion block: %q", out.Error())
+	}
+	if code := codeOf(out); code != exception.ClientCodeInvalidArgs {
+		t.Fatalf("code = %d, want %d", code, exception.ClientCodeInvalidArgs)
+	}
+}
+
+// An error that ALREADY carries a client code (the enum-validation path —
+// --format yaml) must keep that code rather than being flattened into a
+// fresh 1000. Both happen to be 1000 today, but the test locks in that
+// already-coded errors are passed through, not rewritten.
+func TestWrapUnknownFlag_PreservesAlreadyCodedError(t *testing.T) {
+	cmd := buildCmd(t, []string{"format"}, nil)
+
+	orig := exception.InvalidArgsError.With(
+		"invalid value %q, allowed values: %s", "yaml", "json, json-pretty")
+	out := WrapUnknownFlag(cmd, orig)
+	if out == nil {
+		t.Fatal("expected wrapped error, got nil")
+	}
+	if out.Error() != orig.Error() {
+		t.Fatalf("message changed: %q", out.Error())
+	}
+	if code := codeOf(out); code != exception.ClientCodeInvalidArgs {
+		t.Fatalf("code = %d, want %d", code, exception.ClientCodeInvalidArgs)
 	}
 }
 

@@ -21,6 +21,10 @@ const (
 	ApiCmdMeetingGetById = "meeting_get_by_id"
 	// ApiCmdMeetingGetByCode apiCmd meeting_get_by_code
 	ApiCmdMeetingGetByCode = "meeting_get_by_code"
+	// ApiCmdMeetingGetByShortUrl apiCmd meeting_get_by_short_url
+	ApiCmdMeetingGetByShortUrl = "meeting_get_by_short_url"
+	// ApiCmdMeetingListAdd apiCmd meeting_list_add — add an existing
+	ApiCmdMeetingListAdd = "meeting_list_add"
 	// ApiCmdMeetingInviteList apiCmd meeting_invite_list
 	ApiCmdMeetingInviteList = "meeting_invite_list"
 	// ApiCmdMeetingInviteAdd apiCmd meeting_invite_add

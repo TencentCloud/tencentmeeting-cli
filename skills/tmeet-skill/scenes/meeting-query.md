@@ -16,6 +16,7 @@
 | 用户诉求 | 命令 |
 |---|---|
 | 有会议号/ID，要详情 + 录制权限状态 | `tmeet meeting get --meeting-code <code>` 或 `--meeting-id <id>` |
+| 只有会议链接，要这场会的详情 | `tmeet meeting get --meeting-link <link>` |
 | 按时间查待开始 / 进行中 | `tmeet meeting list` |
 | 按时间查已结束（含录制 + `permission_status`） | `tmeet meeting list-ended`（跨度 ≤90 天） |
 | 带主题 / 创建人 / 备注关键词找会议（可带时间） | `tmeet meeting search --query <kw> --query-field subject/creator/note` |
