@@ -8,11 +8,11 @@
 
 ```bash
 # 获取会议受邀者列表
-tmeet meeting invitees-list --meeting-id "100000000"
+tmeet meeting invitees-list --meeting-id "6953553464429888300"
 
 # 分页获取（翻下一页）
 tmeet meeting invitees-list \
-  --meeting-id "100000000" \
+  --meeting-id "6953553464429888300" \
   --page-token "<next_page_token>" \
   --page-size 30
 ```
@@ -24,7 +24,6 @@ tmeet meeting invitees-list \
 | `--meeting-id <id>` | ✅ | — | 会议 ID |
 | `--page-token <token>` | 否 | — | 分页游标，首页不传；后续翻页传入上一次响应的 `next_page_token` |
 | `--page-size <n>` | 否 | `30` | 每页数量，默认 30，最大 30 |
-| `--pos <n>` | 否 | — | ⚠️ **已弃用**：分页起始位置，请改用 `--page-token` |
 
 ## 常见错误
 

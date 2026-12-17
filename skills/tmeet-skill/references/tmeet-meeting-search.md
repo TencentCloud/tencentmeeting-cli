@@ -39,7 +39,7 @@ tmeet meeting search \
 |------|------|------|--------|------|
 | `--query <text>` | string | 否 | — | 搜索关键词 |
 | `--query-field <f>` | string | 否 | `all` | `--query` 的搜索字段：`subject`-会议主题；`creator`-创建者昵称/备注名；`note`-用户对会议的备注；`all`-搜索所有字段 |
-| `--meeting-code <code>` | string | 否 | — | 按会议号过滤（精确匹配，仅数字，无短横线） |
+| `--meeting-code <code>` | string | 否 | — | 按会议号过滤 |
 | `--start <time>` | string | 否 | 当前时间往前 30 天 | 搜索时间窗下限（ISO 8601）。匹配条件：会议预约开始时间、实际开始时间或当前用户加入时间任一落在窗口内；**与 `--end` 均未传时，服务端默认取「当前时间往前 30 天」** |
 | `--end <time>` | string | 否 | 当前时间往后 30 天 | 搜索时间窗上限（ISO 8601），语义同上；**与 `--start` 均未传时，服务端默认取「当前时间往后 30 天」**（`meeting search` 支持搜未来已安排的会议，与仅能查历史的 `list-ended` / `record search` 不同） |
 | `--page-token <token>` | string | 否 | — | 分页游标，首页不传；翻页时传入上一次响应的 `next_page_token` |
@@ -53,4 +53,4 @@ tmeet meeting search \
 
 | 现象 | 处理 |
 |------|------|
-| 显式传了 `--meeting-code` 且报错表示会议号无效 / 会议不存在 | 请用户检查会议号是否正确（一般为 9-12 位数字），**不要再尝试其他查询操作** |
+| 显式传了 `--meeting-code` 且报错表示会议号无效 / 会议不存在 | 会议号无效即停，格式见 SKILL.md「会议标识」；**不换值重试、不改用其他查询操作兜底** |

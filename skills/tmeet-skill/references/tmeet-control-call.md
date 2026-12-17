@@ -11,12 +11,12 @@
 ```bash
 # 通过英文逗号分隔传入多个 open_id
 tmeet control call \
-  --meeting-id "100000000" \
+  --meeting-id "6953553464429888300" \
   --users "open_id1,open_id2"
 
 # 重复传入 --users 参数
 tmeet control call \
-  --meeting-id "100000000" \
+  --meeting-id "6953553464429888300" \
   --users "open_id1" \
   --users "open_id2"
 ```

@@ -10,11 +10,11 @@
 
 ```bash
 # 获取等候室成员列表
-tmeet report waiting-room-log --meeting-id "100000000"
+tmeet report waiting-room-log --meeting-id "6953553464429888300"
 
 # 分页获取（翻下一页）
 tmeet report waiting-room-log \
-  --meeting-id "100000000" \
+  --meeting-id "6953553464429888300" \
   --page-token "<next_page_token>" \
   --page-size 100
 ```
@@ -26,7 +26,6 @@ tmeet report waiting-room-log \
 | `--meeting-id <id>` | ✅ | — | 会议 ID |
 | `--page-token <token>` | 否 | — | 分页游标，首页不传；后续翻页传入上一次响应的 `next_page_token` |
 | `--page-size <n>` | 否 | `100` | 每页数量，默认 100，最大 100 |
-| `--page <n>` | 否 | — | ⚠️ **已弃用**：页码，请改用 `--page-token` |
 
 ## 常见错误
 

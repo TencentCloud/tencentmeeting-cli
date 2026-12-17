@@ -1,6 +1,6 @@
 ---
 name: tmeet-skill
-version: 1.1.4
+version: 1.1.5
 description: "通过腾讯会议 CLI（tmeet）完成会议管理、录制搜索与播放地址查询、纪要/待办/逐字稿读取、分享与权限申请、元宝笔记、参会报告、会中控制、事件订阅、应用配置及问题反馈。通讯录只用于已有会议/录制动作的身份解析，不用于通用查人。当用户提到开会/建会/改会/取消会议、找会议或录制、要纪要或逐字稿、邀请参会人、踢人/呼叫入会、查参会记录、订阅会议事件时使用。"
 metadata:
   requires:
@@ -50,6 +50,7 @@ metadata:
 | `tmeet meeting get` | 获取会议详情及关联录制权限状态 | 读 | [tmeet-meeting-get.md](references/tmeet-meeting-get.md) |
 | `tmeet meeting list` | 获取待开始与进行中的会议 | 读 | [tmeet-meeting-list.md](references/tmeet-meeting-list.md) |
 | `tmeet meeting list-ended` | 获取已结束的会议 | 读 | [tmeet-meeting-list-ended.md](references/tmeet-meeting-list-ended.md) |
+| `tmeet meeting list-add` | 把已存在的会议加入我的会议列表 | 写 | [tmeet-meeting-list-add.md](references/tmeet-meeting-list-add.md) |
 | `tmeet meeting search` | 按主题、创建人、备注关键词搜索会议 | 读 | [tmeet-meeting-search.md](references/tmeet-meeting-search.md) |
 | `tmeet meeting invitees-list` | 获取会议受邀成员列表 | 读 | [tmeet-meeting-invitees-list.md](references/tmeet-meeting-invitees-list.md) |
 | `tmeet meeting invitees-add` | 添加受邀成员并发送通知 | 写 | [tmeet-meeting-invitees-add.md](references/tmeet-meeting-invitees-add.md) |
@@ -104,6 +105,7 @@ metadata:
 |------|------|
 | meeting cancel/update | 取消不可恢复；修改会议信息影响参会人 |
 | meeting invitees-add/remove/replace | 添加、移除或替换受邀者；添加会通知成员 |
+| meeting list-add | 把目标会议加入当前用户的会议列表；不新建会议、不改变会议设置 |
 | control call/kick | 呼叫打扰成员；踢出使成员离会 |
 | auth logout | 清除本地凭证 |
 | record share-set/settings-set | 具体权限、成员或智能配置变更及联动；share-set --action participant-permission 还需说明档位含义及仅创建者可设置 |
@@ -121,6 +123,16 @@ contact 仅服务于已提出、需要 open_id 的下游 tmeet 动作（会议�
 
 ## 参数规范
 
+### 会议标识（meeting_code / meeting_id）
+
+两者都是纯数字，**只看位数就能判定，不要靠试**：
+
+| 归一化后的输入 | 判定 | 用法 | 兼容处理 |
+|---|---|---|---|
+| 9-12 位纯数字，如 `931945029`、`295150176` | 会议号 meeting_code | `--meeting-code` | CLI 自动去掉 `#腾讯会议：` 前缀及 `-`、空格、单引号，`#腾讯会议：295-150-176`、`295 150 176` 可原样传，不要改写重试 |
+| 13 位以上纯数字，如 `6953553464429888300` | 会议 ID meeting_id | `--meeting-id` | 无，必须传纯数字 |
+| 不足 9 位，或含数字以外的字符 | 非法 | 停下问用户，不试任何参数 | — |
+
 ### 时间格式
 
 时间使用含时区的 ISO 8601：`2026-03-12T14:00:00+08:00` 或 `2026-03-12T14:00+08:00`，不接受仅日期。相对时间用系统时间/代码工具按用户时区计算，不心算跨月或星期。结束不晚于开始时询问是否跨天或有笔误，不自行更正。
@@ -130,12 +142,17 @@ contact 仅服务于已提出、需要 open_id 的下游 tmeet 动作（会议�
 | 参数 | 行为 | 选择方式 |
 |------|------|------|
 | `--format json` | 默认单行 JSON，不改字段 | 通常省略即可 |
-| `--format json-pretty` | 多行缩进，不改字段 | 用户需要原始 JSON 易读展示时使用 |
+| `--format json-pretty` | 多行缩进，不改字段 | 对 Agent 禁用**：逐字段换行缩进使 token 翻倍、长输出易被截断而丢字段，且模型解析单行 JSON 无任何困难。需要向用户易读展示时，用 `--format json` 取数后自行整理为表格/摘要；仅当用户本轮显式点名 `--format json-pretty` 时才使用。 |
 | `--compact` | 默认 false；按远端字段列表裁剪 data，配置不可用时可能原样返回 | 同版本、同分支已确认保留任务所需字段时使用 |
 
 record 先选最小所需内容，再决定 compact。完整正文、原始回包或尚未确认字段保留时不使用 compact；不常规带/不带各执行一次。若裁剪后确实缺少必要 ID、正文或续页字段，允许同条件去掉 compact 核对一次，仍异常则停止并说明。
 
-普通响应信封为 `{trace_id, message, data}`，业务字段与分页信息按各命令说明读取。event 为 bare JSON/NDJSON，compact 不生效，按 [tmeet-event-consume.md](references/tmeet-event-consume.md) 的 jq 投影规则处理。其他域默认可用 compact，用户要完整字段时除外。
+普通响应信封为 `{ok, code, trace_id, message, data}`（可能带 `hints`、`_notice`）。**成功与失败使用同一形状**：`ok` 为 `true` 表示成功、`code` 为 `0`；`ok` 为 `false` 表示失败、`code` 非零。`auth login` / `auth status` 的 **成功输出(stdout)** 不使用该信封（流式授权输出、纯文本诊断）；`event consume` 为 NDJSON 流，同样不使用该信封。
+
+**判定成功与失败只看 `ok`**，不要匹配输出文本：
+
+- 成功信封写 stdout；失败信封写 stderr（进程退出码非零）。stdout 为空、stderr 有 JSON 即失败。
+- 不要因为 `ok=false` 自动重试；按 `message` 或 `hints` 决定下一步（如 `1004` 提示用户执行 `tmeet auth login`）。
 
 ### 分页
 
@@ -145,13 +162,6 @@ record 先选最小所需内容，再决定 compact。完整正文、原始回�
 - token 不能跳文件、来源或 action 使用；页大小按接口外层列表项计数，不等于内部段落或词数。
 - 按各能力既有契约的结束信号判定完成；预期字段异常缺失、has_more 与 token 冲突或 token 不前进时，不能直接称为读完，停止核对并说明范围。
 - 用户未要求完整结果时不自行连续翻页；说明还有更多，继续展示前询问。用户要求全部时可按既有能力续页；连续超过 5 页或累计超过 200 条时提示并征询是否继续。
-
-<details>
-<summary>旧版参数（已弃用）</summary>
-
-不主动使用已弃用的 page/pos/size；record 不自动读取多页，不支持 all/out 参数。
-
-</details>
 
 ## 响应处理规则
 

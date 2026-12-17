@@ -10,10 +10,10 @@
 - [响应结构](#响应结构)
 - [常见错误](#常见错误)
 
-| --action | 用途 | 底层接口 |
-|------|------|------|
-| `sharing`（默认） | 改分享配置、批量增删授权成员；至少提供一项变更；一次可组合配置修改、加成员、删成员 | SetRecordPermissionConfigMcp / BatchAddGrantUsers / BatchRemoveGrantUsers |
-| `participant-permission` | 设置参会人和受邀人查看权限；**仅录制创建者可设置**（后端校验） | SetParticipantPermissionMcp |
+| --action | 用途 |
+|------|------|
+| `sharing`（默认） | 改分享配置、批量增删授权成员；至少提供一项变更；一次可组合配置修改、加成员、删成员 |
+| `participant-permission` | 设置参会人和受邀人查看权限；**仅录制创建者可设置**（后端校验） |
 
 ## sharing：分享模式
 
@@ -90,17 +90,6 @@ tmeet record share-set --action participant-permission --meeting-record-id "1234
 ```
 
 只传用户要改的项目；布尔关闭显式传 false，不把省略解释成关闭。成员优先使用已知 OpenId；需要按姓名完成授权动作时，可按 SKILL.md「成员身份解析」解析（见 `tmeet contact search`），不能用 ms_open_id 替代或用于通用查人。
-
-## 响应结构
-
-`sharing` 的响应 data 为 JSON 字符串，解析这一层后读取以下字段；若实际类型不同，保留原输出并记录差异，不强制重复解析。`participant-permission` 直接透传该接口响应，没有 results[] 聚合结构。
-
-| 字段 | 说明 |
-|------|------|
-| results[] | 仅 `sharing`；各项包含 op（settings/add/remove）、ok、message、trace_id、原始 data，失败时含 error |
-| succeeded / failed | 仅 `sharing`；成功/失败子操作数 |
-
-`sharing` 整体非零退出不代表全部失败。逐项报告结果，不整批重跑；超时或结果未知时先核对状态，不盲目重复写入。需要重试时只针对确认范围内、已核实失败的操作。
 
 ## 常见错误
 

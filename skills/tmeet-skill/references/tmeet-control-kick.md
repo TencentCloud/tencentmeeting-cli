@@ -20,25 +20,25 @@
 ```bash
 # 踢出普通成员（默认允许重新入会）
 tmeet control kick \
-  --meeting-id "100000000" \
+  --meeting-id "6953553464429888300" \
   --users "open_id1,open_id2"
 
 # 重复传入 --users 参数
 tmeet control kick \
-  --meeting-id "100000000" \
+  --meeting-id "6953553464429888300" \
   --users "open_id1" \
   --users "open_id2"
 
 # 同时踢出普通成员、Sip 设备、Pstn 设备
 tmeet control kick \
-  --meeting-id "100000000" \
+  --meeting-id "6953553464429888300" \
   --users "open_id1" \
   --sip-users "ms_open_id_sip1" \
   --pstn-users "ms_open_id_pstn1"
 
 # 不允许被踢成员重新入会
 tmeet control kick \
-  --meeting-id "100000000" \
+  --meeting-id "6953553464429888300" \
   --allow-rejoin=false \
   --users "open_id1,open_id2"
 ```

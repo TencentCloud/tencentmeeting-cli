@@ -16,7 +16,7 @@
 
 ```bash
 tmeet meeting invitees-replace \
-  --meeting-id "100000000" \
+  --meeting-id "6953553464429888300" \
   --invitees "open_id1,open_id2,open_id3"
 ```
 

@@ -6,24 +6,28 @@
 
 ```bash
 # 通过会议 ID 查询（优先级更高）
-tmeet meeting get --meeting-id "100000000"
+tmeet meeting get --meeting-id "6953553464429888300"
 
 # 通过会议码查询
 tmeet meeting get --meeting-code "123456789"
 
+# 通过会议链接（短链接）查询
+tmeet meeting get --meeting-link "https://meeting.tencent.com/dm/xxxxxxxx"
+
 # 周期性会议：定位到其中某一场子会议，仅返回该场时间范围内的录制与元宝纪要
-tmeet meeting get --meeting-id "100000000" --sub-meeting-id "200000001"
+tmeet meeting get --meeting-id "6953553464429888300" --sub-meeting-id "6953553464429888301"
 ```
 
 ## 参数
 
 | 参数 | 必填 | 说明 |
 |------|------|------|
-| `--meeting-id <id>` | 二选一 | 会议 ID（优先级高于会议码） |
-| `--meeting-code <code>` | 二选一 | 会议码 |
+| `--meeting-id <id>` | 三选一 | 会议 ID（三者中优先级最高） |
+| `--meeting-code <code>` | 三选一 | 会议码 |
+| `--meeting-link <link>` | 三选一 | 会议链接（短链接）；**不可与 `--sub-meeting-id` 同时使用** |
 | `--sub-meeting-id <id>` | 否 | 周期性会议子会议 ID；传入后 `records[]` 与元宝纪要只保留该子会议时间范围内的条目。**若该 ID 在本会议中不存在，自动降级为整场查询**（不带子会议过滤），响应 `hints` 中会给出中文提示 |
 
-> `--meeting-id` 和 `--meeting-code` 必须提供其中一个。
+> `--meeting-id`、`--meeting-code`、`--meeting-link` 必须提供其中一个，优先级为 `--meeting-id` > `--meeting-code` > `--meeting-link`。
 
 > **何时用 `--sub-meeting-id`**：用户问「某一场 / 这周那场 / 上周那场」+ 周期会，或需要把某场子会议的录制/纪要单独展示时，优先在 `meeting get` 直接传 `--sub-meeting-id`，而不是先不带它拿到整场结果再在前端二次过滤。
 
@@ -69,5 +73,6 @@ tmeet meeting get --meeting-id "100000000" --sub-meeting-id "200000001"
 
 | 现象 | 处理 |
 |------|------|
-| `--meeting-id is required` | 缺少必填参数，补充 `--meeting-id` 或改用 `--meeting-code` |
-| 显式传了 `--meeting-code` 且报错表示会议号无效 / 会议不存在 | 请用户检查会议号是否正确（一般为 9-12 位数字），**不要再尝试其他查询操作** |
+| `--meeting-id is required` | 缺少必填参数，补充 `--meeting-id` 或改用 `--meeting-code` / `--meeting-link` |
+| 显式传了 `--meeting-code` 且报错表示会议号无效 / 会议不存在 | 会议号无效即停，格式见 SKILL.md「会议标识」；**不换值重试、不改用其他查询操作兜底** |
+| 显式传了 `--meeting-link` 且报错表示链接无效 / 会议不存在 | 请用户确认链接是否为完整会议链接（形如 `https://meeting.tencent.com/dm/xxx`），**不要再尝试其他查询操作** |

@@ -12,22 +12,22 @@
 
 ```bash
 # 获取会议参会人列表
-tmeet report participants --meeting-id "100000000"
+tmeet report participants --meeting-id "6953553464429888300"
 
 # 分页获取（每页 100 条，翻下一页）
 tmeet report participants \
-  --meeting-id "100000000" \
+  --meeting-id "6953553464429888300" \
   --page-token "<next_page_token>" \
   --page-size 100
 
 # 获取周期性会议某个子会议的参会人
 tmeet report participants \
-  --meeting-id "100000000" \
-  --sub-meeting-id "200000001"
+  --meeting-id "6953553464429888300" \
+  --sub-meeting-id "1796860800"
 
 # 按时间范围过滤参会人
 tmeet report participants \
-  --meeting-id "100000000" \
+  --meeting-id "6953553464429888300" \
   --start "2026-04-10T14:00:00+08:00" \
   --end "2026-04-10T15:00:00+08:00"
 ```
@@ -46,8 +46,6 @@ tmeet report participants \
 | `--end <time>` | 否 | — | 查询结束时间（ISO 8601，含时区） |
 | `--page-token <token>` | 否 | — | 分页游标，首页不传；后续翻页传入上一次响应的 `next_page_token` |
 | `--page-size <n>` | 否 | `100` | 每页数量，默认 100，最大 100 |
-| `--pos <n>` | 否 | — | ⚠️ **已弃用**：分页起始位置，请改用 `--page-token` |
-| `--size <n>` | 否 | — | ⚠️ **已弃用**：每页数量，请改用 `--page-size` |
 
 ## 常见错误
 
