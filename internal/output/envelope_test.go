@@ -3,6 +3,7 @@ package output
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"tmeet/internal/exception"
@@ -13,6 +14,10 @@ import (
 func TestFormatPrint_SetsOkAndCode(t *testing.T) {
 	cmd, stdout, _ := newTestCmdWithTrace(t, "", "trace-ok")
 	FormatPrint(cmd, "success", `{"a":1}`)
+
+	if want := `{"ok":true,"code":0,"trace_id":"trace-ok","message":"success","data":{"a":1}}` + "\n"; stdout.String() != want {
+		t.Errorf("stdout = %q, want %q", stdout.String(), want)
+	}
 
 	var got struct {
 		Ok    *bool  `json:"ok"`
@@ -31,6 +36,48 @@ func TestFormatPrint_SetsOkAndCode(t *testing.T) {
 	}
 	if got.Trace != "trace-ok" {
 		t.Errorf("trace_id from ctx: got %q", got.Trace)
+	}
+}
+
+// TestFormatError_QuotaHints 逐字节核对错误输出，确保仅服务端额度错误新增提示。
+func TestFormatError_QuotaHints(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{
+			"wrapped quota",
+			fmt.Errorf("request: %w", &exception.ServerBusinessError{Code: 500246, Message: "今日额度已用完"}),
+			`{"ok":false,"code":500246,"message":"今日额度已用完","hints":["Your account has reached its quota for this feature. Check your account entitlements or retry after the quota resets."]}`,
+		},
+		{
+			"other server code",
+			&exception.ServerBusinessError{Code: 101009003, Message: "permission denied"},
+			`{"ok":false,"code":101009003,"message":"permission denied"}`,
+		},
+		{
+			"same client code with data",
+			exception.NewTmeetError(500246, "client error").WithData(map[string]int{"id": 42}),
+			`{"ok":false,"code":500246,"message":"client error","data":{"id":42}}`,
+		},
+		{
+			"bare error",
+			errors.New("quota exceeded"),
+			`{"ok":false,"code":1008,"message":"quota exceeded"}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cmd, stdout, stderr := newTestCmd(t, "")
+			FormatError(cmd, tt.err)
+			if stdout.Len() != 0 {
+				t.Errorf("unexpected stdout: %q", stdout.String())
+			}
+			if got := stderr.String(); got != tt.want+"\n" {
+				t.Errorf("stderr = %q, want %q", got, tt.want+"\n")
+			}
+		})
 	}
 }
 

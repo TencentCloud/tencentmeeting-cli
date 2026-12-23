@@ -185,7 +185,7 @@ func FormatPrint(cmd *cobra.Command, message, data string, opts ...Option) {
 // stop` report an unhealthy bus on stderr with ok=false and a non-zero exit
 // code while still handing the caller the full buses[] / results[] shape —
 // the success/exit-code/data signals all agree, and no diagnostic is flattened
-// into a message string. Errors without data render exactly as before.
+// into a message string.
 //
 // Failure responses never carry _notice.update and never go through the
 // --compact trimming, otherwise a failed command could end up with an empty
@@ -201,8 +201,8 @@ func FormatError(cmd *cobra.Command, err error) {
 		Code:    code,
 		TraceId: log.TraceID(cmdContext(cmd)),
 		Message: message,
-		// nil keeps the historic shape: the key is omitted entirely.
-		Data: exception.DataOf(err),
+		Data:    exception.DataOf(err),
+		Hints:   exception.HintsOf(err),
 	}
 
 	b := marshalByFormat(cmd, fo)
