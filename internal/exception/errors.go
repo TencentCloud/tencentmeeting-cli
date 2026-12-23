@@ -72,6 +72,15 @@ func DataOf(err error) interface{} {
 	return nil
 }
 
+// HintsOf 返回服务端额度错误的处理建议，其他错误返回 nil。
+func HintsOf(err error) []string {
+	var serverErr *ServerBusinessError
+	if errors.As(err, &serverErr) && serverErr != nil && serverErr.Code == ServerCodeQuotaExceeded {
+		return []string{"Your account has reached its quota for this feature. Check your account entitlements or retry after the quota resets."}
+	}
+	return nil
+}
+
 // ExitCodeOf resolves err to a process exit code: 1 for regular failures, or
 // the TmeetError's ExitCode when it is greater than 1.
 //
